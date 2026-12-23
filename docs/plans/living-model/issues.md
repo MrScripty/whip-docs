@@ -10,3 +10,7 @@
 | 6 | minor | Zooming could end at bare floor with nothing in view | fixed: the nearest view depends on the parts around the pointer |
 | 7 | minor | WebKitGTK drew the model over the fades behind the header and footer | fixed |
 | 8 | important | Reading and changing memory looked the same, and without a selection every connection looked like a call | fixed: each kind has its own line, also without a selection when seen from near by |
+| 9 | important | Files beyond the first 12,000 were left out of the picture, and files above 1 MB silently in every project | fixed: every file is drawn; what is not read yet is paler and opens on approach |
+| 10 | important | Walking the model with the arrow keys was silent in a screen reader, and choosing something lost the keyboard focus. The automated checker had found nothing wrong | fixed: the model is a tree that names the part reached; heard with Orca in the desktop program |
+| 11 | minor | The view slid away from the selection when neighbouring parts grew | fixed: the view stays with what is looked at |
+| 12 | minor | Trouble an agent had recovered from stayed on the screen | fixed |

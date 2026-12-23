@@ -46,9 +46,11 @@ watches an agent change it, and later finds their own words attached to it.
 | Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. |
 
 `tests/browser/calm.test.ts` checks what a running program can show of these: nothing
-is drawn while nothing happens, a change elsewhere moves neither focus nor panel and
-opens no dialog, no request leaves the computer, and the outline and words still work
-when the model cannot be drawn. The rest are choices to judge by looking.
+is drawn while nothing happens; a change elsewhere warms the edge of the view, and moves
+neither focus nor panel, opens no dialog and says nothing in words; looking at a project
+writes nothing into it; a quote is kept to the letter, with nothing beside it that could
+be taken for a reason; no request leaves the computer; and the outline and words still
+work when the model cannot be drawn.
 
 ## Binding decisions
 
@@ -111,7 +113,9 @@ timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
 With 3,621 files and 104,000 parts, frames come every 17 ms (median and 95th
 percentile) while zooming in and out, in Chrome on an RTX 5090 laptop. Opening it took
 10 s. At the limit of 12,000 files (312,000 parts) the median stays at 17 ms, one
-pass had a 95th percentile of 83 ms, and opening took 38 s. The WebKitGTK window ran
+pass had a 95th percentile of 83 ms, and opening took 38 s. A folder with 24,154
+source files is shown whole, half of them unread: it opened in 13 s and stayed at 17 ms
+per frame, and a file in it was read 2 s after it was chosen. The WebKitGTK window ran
 at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 
 ## Acceptance
@@ -128,11 +132,13 @@ at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
 | A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `satisfied` on Linux (`tests/desktop/program.test.ts`, run against the program from the Debian package, with a stand-in for the agent) |
 | A11 | Kinds of connection are told apart by shape, in the model and in words | user-workflow, screenshots | `satisfied` (`tests/browser/calm.test.ts`, `src/scene/web.test.ts`, [picture](../../images/kinds-of-connection.png)) |
-| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`) |
+| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`), and heard with Orca 46.1 in the desktop program: the controls, search, timeline and every part the arrow keys reach |
 
-Not verified: use with a real screen reader, the packages for macOS, Windows and other
-Linux formats, and a full Codex run, because the account had reached its limit (its
-failure was read correctly).
+Codex was at its usage limit, so the real program (0.179.0) was run with a model on this
+computer instead. It worked from the panel, and its events are the ones in the tests.
+
+Known limit: WebKitGTK does not pass live messages on to Orca, so on Linux the start and
+end of an agent's work are shown and can be read, but are not spoken by themselves.
 
 Pumas 0.9.0 is not released, so it was built from its source at `5293ea56` and run
 with a library of its own. The agent found the model, changed the function it was

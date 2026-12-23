@@ -42,7 +42,9 @@ Close to functions and types, each kind of connection has its own line: calls, r
 
 ![Calls, reads, changes, type uses and inheritance around a small class, with the key open](docs/images/kinds-of-connection.png)
 
-**Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, for keyboards and screen readers, and still works on computers that cannot draw the model.
+**Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, and still works on computers that cannot draw the model. With a screen reader both can be walked: the model says which part the arrow keys reached, what is in it and how it is connected.
+
+Every source file is shown, up to 100,000. In projects with more than 12,000 the rest are drawn paler, and read when you come near them, select them or change them. Very large files and files that are not text stay closed.
 
 What you select stands out and the rest steps back. Edits show up as they are saved: a changed part warms up and cools down again, and work outside the view warms the edge of the window it lies behind.
 
