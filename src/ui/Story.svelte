@@ -36,6 +36,7 @@
   });
 
   function count(keys: string[]): string {
+    if (keys.length === 0) return 'Nothing';
     return keys.length === 1 ? '1 part' : `${keys.length} parts`;
   }
 
@@ -58,9 +59,11 @@
             </button>
             {#each entry.quote.outcomes as outcome (outcome.at)}
               <p class="date">
-                {outcome.agent}
-                {outcome.status === 'done' ? 'changed' : outcome.status === 'stopped' ? 'was stopped after changing' : 'did not finish. It changed'}
-                {outcome.changed.length + outcome.removed.length === 0 ? 'nothing' : count([...outcome.changed, ...outcome.removed])}
+                {count([...outcome.changed, ...outcome.removed])} changed while {outcome.agent} worked{outcome.status === 'done'
+                  ? ''
+                  : outcome.status === 'stopped'
+                    ? ', until it was stopped'
+                    : ', but it did not finish'}
               </p>
             {/each}
           </li>

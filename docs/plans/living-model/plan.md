@@ -95,10 +95,10 @@ watches an agent change it, and later finds their own words attached to it.
 | 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Complete` |
 | 2 | Site model: new scene and interface on the live model | `Complete` |
 | 3 | Words and time: intent in the project, history, timeline | `Complete` |
-| 4 | Agents: scoped prompts, live work, hooks, Pumas | `Active` |
-| 5 | Finish: accessibility, scale, packaging, documentation | `Planned` |
+| 4 | Agents: scoped prompts, live work, hooks, Pumas | `Complete` |
+| 5 | Finish: accessibility, scale, packaging, documentation | `Active` |
 
-Next slice: milestone 4.
+Next slice: milestone 5.
 
 Measured on this machine, which was busy with other work: moving along the
 timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
@@ -114,11 +114,15 @@ timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |
 | A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
-| A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `pending` |
+| A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `satisfied` (`tests/browser/agents.test.ts`, `project::tests::agents`; real runs of Claude Code 2.1.357 from the panel and from a terminal, and of OpenCode 2.4.4 against a stand-in for Pumas) |
 | A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `satisfied` (`words::tests`, `project::tests`, `tests/browser/words.test.ts`) |
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
 | A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `pending` |
 | A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `pending` |
+
+Not verified: a full Codex run, because the account had reached its limit (its
+failure was read correctly), and Pumas 0.9.0 itself, which is not released. The
+discovery answers were recorded from Pumas 0.8.2, which speaks the same contract.
 
 ## Re-plan triggers
 

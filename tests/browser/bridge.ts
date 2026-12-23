@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { chromium, type Page } from 'playwright-core';
@@ -15,6 +15,10 @@ export class Folder {
       mkdirSync(dirname(join(this.path, path)), { recursive: true });
       writeFileSync(join(this.path, path), text);
     }
+  }
+
+  drop(path: string): void {
+    rmSync(join(this.path, path));
   }
 
   git(...words: string[]): void {
@@ -39,9 +43,12 @@ export interface Shown {
   close(): Promise<void>;
 }
 
-/** Shows a folder in a real browser, with the real backend behind it. */
-export async function show(folder: Folder): Promise<Shown> {
-  const bridge = spawn(process.env.WHIP_BRIDGE ?? 'target/debug/whip-bridge', ['dist-bridge'], { stdio: ['ignore', 'pipe', 'inherit'] });
+/** Shows a folder in a real browser, with the real backend behind it. Programs in `programs` are found first. */
+export async function show(folder: Folder, programs?: string): Promise<Shown> {
+  const bridge = spawn(process.env.WHIP_BRIDGE ?? 'target/debug/whip-bridge', ['dist-bridge'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, PATH: [programs, process.env.PATH].filter(Boolean).join(delimiter) },
+  });
   const address = await new Promise<string>((resolve, reject) => {
     createInterface(bridge.stdout).once('line', resolve);
     bridge.once('error', reject);

@@ -38,12 +38,21 @@
     <li><span style:background="var(--used)"></span>What uses the selection</li>
     <li><span style:background="var(--red)"></span>Changed since the last commit</li>
     <li><span style:background="light-dark(#ffdf5e, #f2cf4a)"></span>What you said about it</li>
+    <li>
+      <svg viewBox="0 0 12 16" width="12" height="16" aria-hidden="true"><path class="bob" d="M6 0v5M1.5 5h9L6 15z" /></svg>Where an agent is
+    </li>
   </ul>
   <p>Work flows from left to right. Larger shapes hold more code.</p>
   <p>Drag to move, scroll to go nearer, hold Shift and drag to turn. Hold Ctrl and choose to pick several parts.</p>
 </div>
 
 <style>
+  .bob {
+    fill: var(--ink);
+    stroke: var(--ink);
+    stroke-width: 1;
+  }
+
   .key {
     display: flex;
     flex-wrap: wrap;

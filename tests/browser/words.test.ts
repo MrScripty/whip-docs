@@ -36,7 +36,7 @@ const said = 'Never round up.  The buyer\n"always" wins.';
 test('keeps what was said, word for word, with the part it was about', async () => {
   await find('priceOf');
   await about('priceOf').getByLabel('What should change here, and why?').fill(said);
-  await about('priceOf').getByRole('button', { name: 'Keep this' }).click();
+  await about('priceOf').getByRole('button', { name: /^(Only save it|Save it)$/ }).click();
   await about('priceOf').getByRole('button', { name: /Never round up/ }).waitFor();
   const kept = join(folder.path, '.whip/intent');
   const records = readdirSync(kept).map((name) => JSON.parse(readFileSync(join(kept, name), 'utf8')) as { text: string; about: { key: string }[] });

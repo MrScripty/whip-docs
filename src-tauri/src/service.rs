@@ -42,7 +42,9 @@ impl Service {
             Request::Open { path } => {
                 let mut open = self.project();
                 // The previous project must stop speaking before the next one starts.
-                *open = None;
+                if let Some(before) = open.take() {
+                    before.close();
+                }
                 let project = open.insert(Arc::new(Project::open(path, self.listener.clone())?));
                 Ok(Reply::Scene(Box::new(project.scene())))
             }
@@ -60,12 +62,25 @@ impl Service {
             Request::Say { about, text } => {
                 self.with(|p| p.say(&about, &text).map(|_| Reply::Nothing))
             }
+            Request::Agents {} => self.with(|p| Ok(Reply::Agents(p.agents()))),
+            Request::Ask { about, text, agent } => {
+                self.with(|p| p.ask(&about, &text, &agent).map(|_| Reply::Nothing))
+            }
+            Request::Stop {} => self.with(|p| {
+                p.stop();
+                Ok(Reply::Nothing)
+            }),
+            Request::Runs {} => self.with(|p| Ok(Reply::Runs(p.runs()))),
+            Request::Listen { on } => self.with(|p| p.listen(on).map(|()| Reply::Nothing)),
         }
     }
 
-    /// Stops watching. Everything that was running for the project ends here.
+    /// Stops watching. Everything that was running for the project ends here, even when
+    /// another request still looks at it.
     pub fn close(&self) {
-        *self.project() = None;
+        if let Some(project) = self.project().take() {
+            project.close();
+        }
     }
 
     fn project(&self) -> MutexGuard<'_, Option<Arc<Project>>> {

@@ -57,6 +57,13 @@ export interface Pinned {
   changed: readonly number[];
 }
 
+/** An agent, and the part it works on. */
+export interface Worker {
+  id: string;
+  on: number;
+  changing: boolean;
+}
+
 export interface Beyond { left: number; right: number; top: number; bottom: number }
 
 /** Where something was drawn, so that threads, names and the pointer can find it. */
@@ -150,6 +157,9 @@ export class SiteScene {
   private pinned = new Map<number, Pinned[]>();
   private notes: { id: string; x: number; y: number; r: number }[] = [];
   private reading: Pinned | null = null;
+  private workers: readonly Worker[] = [];
+  /** Where the bobs hang; they move from place to place. */
+  private readonly bobs = new Map<string, Vector3>();
   /** Places at the present, kept while another moment is shown. */
   private home: Layout | null = null;
   private hovered: number | null = null;
@@ -272,6 +282,37 @@ export class SiteScene {
     this.reading = words.find(({ id }) => id === reading) ?? null;
     this.aim();
     this.redraw();
+  }
+
+  /** Hangs a plumb bob over what each agent works on, and goes along when asked. */
+  showWorkers(workers: readonly Worker[], follow: boolean): void {
+    const before = new Map(this.workers.map((worker) => [worker.id, worker]));
+    this.workers = workers;
+    for (const id of this.bobs.keys()) if (!workers.some((worker) => worker.id === id)) this.bobs.delete(id);
+    const moved = workers.find((worker) => worker.changing && before.get(worker.id)?.on !== worker.on);
+    if (follow && moved) this.flyTo(moved.on);
+    this.redraw();
+  }
+
+  private hang(project: Project, share: number): boolean {
+    let moving = false;
+    for (const { id, on, changing } of this.workers) {
+      const place = this.holder(project, on);
+      if (!place) continue;
+      const size = 17 / this.scaleAt(place.x, place.y, place.z);
+      const want = new Vector3(place.x, place.y + size * (changing ? 0.15 : 1.1), place.z);
+      const at = this.bobs.get(id) ?? want.clone().setY(want.y + size * 4);
+      at.lerp(want, share);
+      this.bobs.set(id, at);
+      if (at.distanceTo(want) > size * 0.02) moving = true;
+      else at.copy(want);
+      const color = changing ? this.palette.red : this.palette.ink;
+      this.turned.makeRotationX(Math.PI).scale(this.point.set(size * 0.62, size * 1.5, size * 0.62));
+      this.turned.setPosition(at.x, at.y + size * 1.5, at.z);
+      this.meshes.get('cone')?.add(this.turned, this.color.set(color));
+      this.put('peg', at.x, at.y + size * 1.5, at.z, size * 0.07, size * 5, color);
+    }
+    return moving;
   }
 
   choose(also: readonly number[]): void {
@@ -602,6 +643,7 @@ export class SiteScene {
     if (project) {
       for (const id of project.children(project.top.id)) moving = this.stand(project, id, 0, 0, 0, 1, 1, share, this.palette.ground) || moving;
       moving = this.sink(now) || moving;
+      moving = this.hang(project, share) || moving;
       moving = this.regroup(project, now) || moving;
       const threads = this.weave(project);
       this.threadCount = threads.length;

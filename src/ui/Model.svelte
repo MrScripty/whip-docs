@@ -75,6 +75,15 @@
       quote,
     );
   });
+  $effect(() => {
+    const { project, runs } = session;
+    if (!project) return;
+    void session.revision;
+    const busy = runs.flatMap(({ id, status, doing }) =>
+      status === null && doing?.key ? [{ id, on: project.nearest(doing.key).id, changing: doing.kind === 'changing' }] : [],
+    );
+    scene?.showWorkers(busy, session.following);
+  });
   $effect(() => scene?.showTrace(session.followed?.trace ?? null));
 
   function key(event: KeyboardEvent): void {

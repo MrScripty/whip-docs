@@ -4,7 +4,7 @@ See what a codebase is made of, watch it change, and keep the reasons for it in 
 
 Whip Docs draws a project as an architect's model. Folders are terraces, files are slabs, and the types and functions on them have their own shapes. Come closer and things open: a file shows its functions, a function shows its arguments, what it does with them and what it returns. Threads show what relies on what.
 
-It reads Rust, TypeScript, JavaScript, JSX/TSX, Svelte 5, Python, Lua, Kotlin, Zig, C#, C, C++ and Odin. Everything happens on your computer. There is no account and no server.
+It reads Rust, TypeScript, JavaScript, JSX/TSX, Svelte 5, Python, Lua, Kotlin, Zig, C#, C, C++ and Odin. Everything happens on your computer. There is no account and no server, and nothing leaves it unless you ask an agent that works elsewhere.
 
 ## Run it
 
@@ -43,6 +43,18 @@ What you select stands out and the rest steps back. Edits show up as they are sa
 Select anything and write what should change and why. The note stands on that part of the model from then on, and the part's panel lists everything you said about it between the commits that changed it. The words are always yours, exactly as written. Whip Docs never writes, rewords or summarises them.
 
 Each note is a small file in `.whip/intent/` inside the project. Commit them and they travel with the code, which also means that whoever can read the repository can read them. They follow their part through edits and Git renames. When a part is gone, its notes stay with whatever contained it.
+
+## Agents
+
+When a coding agent is installed, the yellow field can hand your words to it. It gets the part you chose, your words exactly as written and what you said about that part before. A plumb bob hangs over the part it is working on: dark while it reads, red while it makes changes. Afterwards the note is joined to everything that changed while the agent worked.
+
+| Agent | What is used |
+| --- | --- |
+| Claude Code | `claude`, with your account and settings. It may edit files; other tools need your permission in its settings. |
+| Codex | `codex`, with your account, limited to the project folder |
+| Models on this computer | [Pumas](https://github.com/MrScripty/Pumas-Library) 0.9.0 or later with a chat model being served, and `opencode` to edit the files |
+
+You can also let the model show Claude Code at work in a terminal: choose the project's name, then turn that on under **Agents**. It adds hooks to `.claude/settings.local.json`, which hand events to Whip Docs through files in `.whip/live/` while the project is open. What you ask for there is kept when something came of it.
 
 ## Time
 

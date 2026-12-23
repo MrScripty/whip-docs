@@ -11,6 +11,7 @@
   import { Session } from './session.svelte.ts';
   import Timeline from './Timeline.svelte';
   import Trail from './Trail.svelte';
+  import Working from './Working.svelte';
 
   let { link }: { link: Link } = $props();
 
@@ -75,6 +76,7 @@
         <Finder {session} bind:this={finder} />
       </div>
     </header>
+    <div class="working" style:left="{outline ? 310 : 20}px"><Working {session} /></div>
     {#if outline}
       <aside class="outline"><Outline {session} /></aside>
     {/if}
@@ -130,11 +132,27 @@
     align-items: baseline;
     gap: 22px;
     padding: 12px 20px 22px;
-    background: linear-gradient(var(--ground) 62%, transparent);
     pointer-events: none;
   }
 
-  header > :global(*) {
+  header::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 66px;
+    background: linear-gradient(var(--ground) 62%, transparent);
+    z-index: -1;
+  }
+
+  .working {
+    position: absolute;
+    top: 62px;
+    pointer-events: none;
+  }
+
+  .fold,
+  .right,
+  header > :global(nav) {
     pointer-events: auto;
   }
 

@@ -343,3 +343,137 @@ fn words_written_by_someone_else_appear() {
     }
     drop(project);
 }
+
+#[cfg(unix)]
+mod agents {
+    use super::*;
+    use crate::agent::terminal;
+    use crate::words::{Heard, Status};
+
+    /// A stand-in for Claude Code, first in the search path of this test process.
+    fn stand_in(script: &str) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let bin = std::env::temp_dir().join(format!("whip-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&bin).unwrap();
+        ONCE.call_once(|| {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let places = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
+            std::env::set_var("PATH", std::env::join_paths(places).unwrap());
+        });
+        crate::process::script(&bin.join("claude"), script);
+    }
+
+    fn until(events: &mpsc::Receiver<Event>, what: impl Fn(&wire::Run) -> bool) -> wire::Run {
+        loop {
+            let event = events.recv_timeout(Duration::from_secs(20)).expect("a run");
+            if let Event::Run(run) = event {
+                if what(&run) {
+                    return run;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_agent_gets_the_words_and_its_work_is_written_down() {
+        let folder = Folder::new("agent");
+        folder.write("src/a.ts", "export function a() { return 1 }\n");
+        let (project, events) = folder.open();
+        let about = ["src/a.ts#a".to_owned()];
+        project.say(&about, "Never return zero.").unwrap();
+        stand_in(
+            r#"cat > task.txt
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"'"$PWD"'/src/a.ts"}}]}}'
+while [ ! -e go ]; do sleep 0.05; done
+echo 'export function a() { return 2 }
+export function b() {}' > src/a.ts
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Returns two now."}]}}'"#,
+        );
+        project.ask(&about, "Return \"two\".\n", "claude").unwrap();
+        let busy = until(&events, |run| run.doing.is_some());
+        let doing = busy.doing.unwrap();
+        assert_eq!(
+            (doing.kind, doing.key.as_deref()),
+            (wire::Doing::Changing, Some("src/a.ts"))
+        );
+        assert_eq!(project.runs().len(), 1);
+        let second = project.ask(&about, "And this.", "claude").unwrap_err();
+        assert_eq!(second.code, RefusalCode::Unavailable);
+
+        folder.write("go", "");
+        let run = until(&events, |run| run.status.is_some());
+        assert_eq!(run.status, Some(Status::Done));
+        assert_eq!(run.said.as_deref(), Some("Returns two now."));
+        assert_eq!(project.runs(), []);
+        let words = project.words();
+        assert_eq!(words.quotes.len(), 2, "a refused question is not kept");
+        let quote = &words.quotes[1];
+        assert_eq!(quote.text, "Return \"two\".\n");
+        assert_eq!(quote.outcomes[0].changed, ["src/a.ts#a", "src/a.ts#b"]);
+        let task = std::fs::read_to_string(folder.0.join("task.txt")).unwrap();
+        assert!(
+            task.contains("<words>\nReturn \"two\".\n\n</words>"),
+            "{task}"
+        );
+        assert!(task.contains("- a in src/a.ts"), "{task}");
+        assert!(task.contains("Never return zero."), "{task}");
+
+        // Closing ends an agent that is still at work, and says so in the project.
+        stand_in("cat > /dev/null; sleep 60");
+        project.ask(&about, "Wait.", "claude").unwrap();
+        let started = std::time::Instant::now();
+        project.close();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        let kept = words::read(&folder.0);
+        assert_eq!(kept.outcomes.last().unwrap().status, Status::Stopped);
+    }
+
+    #[test]
+    fn a_terminal_is_heard_and_only_words_with_consequences_are_kept() {
+        let folder = Folder::new("terminal");
+        folder.write("src/a.ts", "export function a() { return 1 }\n");
+        let (project, events) = folder.open();
+        project.listen(true).unwrap();
+        assert!(project.agents().terminal);
+        let mut count = 0;
+        let mut drop_in = |event: serde_json::Value| {
+            count += 1;
+            let inbox = folder.0.join(terminal::INBOX);
+            let aside = inbox.join(format!(".{count}"));
+            std::fs::write(&aside, event.to_string()).unwrap();
+            std::fs::rename(&aside, inbox.join(format!(".{count}.json"))).unwrap();
+        };
+        let asked = |text: &str| serde_json::json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "prompt": text});
+        let stop = serde_json::json!({"hook_event_name": "Stop", "session_id": "s"});
+        drop_in(asked("What does a do?"));
+        until(&events, |run| run.status.is_none());
+        drop_in(stop.clone());
+        until(&events, |run| run.status == Some(Status::Done));
+        assert_eq!(project.words().quotes, []);
+
+        drop_in(asked("make it three please"));
+        until(&events, |run| run.status.is_none());
+        let path = folder.0.join("src/a.ts");
+        drop_in(
+            serde_json::json!({"hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Edit", "tool_input": {"file_path": path}}),
+        );
+        until(&events, |run| run.doing.is_some());
+        folder.write("src/a.ts", "export function a() { return 3 }\n");
+        // The end may arrive before the watcher told of the edit.
+        drop_in(stop);
+        let run = until(&events, |run| run.status == Some(Status::Done));
+        let words = project.words();
+        assert_eq!(words.quotes.len(), 1);
+        let quote = &words.quotes[0];
+        assert_eq!(run.quote.as_deref(), Some(quote.id.as_str()));
+        assert_eq!(
+            (quote.text.as_str(), quote.heard),
+            ("make it three please", Heard::Terminal)
+        );
+        assert_eq!(quote.about[0].key, "src/a.ts#a");
+        project.listen(false).unwrap();
+        assert!(!folder.0.join(".claude/settings.local.json").exists());
+        project.close();
+        assert!(!folder.0.join(terminal::INBOX).exists());
+    }
+}

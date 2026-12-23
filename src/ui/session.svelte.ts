@@ -1,12 +1,15 @@
 import type { Link } from '../link/link.ts';
 import { Refused, get } from '../link/link.ts';
 import { Project, type Node } from '../project/Project.ts';
+import type { Agent } from '../wire/Agent.ts';
+import type { Agents } from '../wire/Agents.ts';
 import type { Event } from '../wire/Event.ts';
 import type { Past } from '../wire/Past.ts';
 import type { Patch } from '../wire/Patch.ts';
 import type { Place } from '../wire/Place.ts';
 import type { Quote } from '../wire/Quote.ts';
 import type { Reach } from '../wire/Reach.ts';
+import type { Run } from '../wire/Run.ts';
 import type { Scene } from '../wire/Scene.ts';
 import type { Source } from '../wire/Source.ts';
 import type { Step } from '../wire/Step.ts';
@@ -16,6 +19,7 @@ import type { Way } from '../wire/Way.ts';
 import type { Words } from '../wire/Words.ts';
 
 const LAST = 'whip.last-project';
+const AGENT = 'whip.agent';
 
 /** A quote, and the parts it is about at the moment that is shown. */
 export interface Note {
@@ -45,6 +49,13 @@ export class Session {
   /** The commit that is shown, or nothing for the present. */
   moment = $state<string | null>(null);
   past = $state.raw<Past | null>(null);
+  agents = $state.raw<Agents>({ agents: [], notes: [], terminal: false });
+  /** Agents at work, and those that ended until the person has seen it. */
+  runs = $state.raw<Run[]>([]);
+  /** The view goes where an agent makes changes. */
+  following = $state(false);
+  private preferred = $state(localStorage.getItem(AGENT));
+  readonly agent: Agent | undefined = $derived(this.agents.agents.find(({ id }) => id === this.preferred) ?? this.agents.agents[0]);
   followed = $state.raw<Followed | null>(null);
   reading = $state.raw<{ done: number; total: number } | null>(null);
   reach = $state.raw<Reach | null>(null);
@@ -160,6 +171,48 @@ export class Session {
     return (await this.attempt(() => this.link.ask({ do: 'say', about, text }))) !== null;
   }
 
+  /** Keeps the words and hands them to the chosen agent. */
+  async ask(text: string): Promise<boolean> {
+    const about = this.chosen.map(({ key }) => key);
+    const agent = this.agent;
+    if (!agent) return false;
+    // Agents work on what is there now.
+    await this.travel(null);
+    return (await this.attempt(() => this.link.ask({ do: 'ask', about, text, agent: agent.id }))) !== null;
+  }
+
+  async stop(): Promise<void> {
+    await this.attempt(() => this.link.ask({ do: 'stop' }));
+  }
+
+  dismiss(id: string): void {
+    this.runs = this.runs.filter((run) => run.id !== id);
+  }
+
+  prefer(agent: string): void {
+    this.preferred = agent;
+    localStorage.setItem(AGENT, agent);
+  }
+
+  async hearTerminal(on: boolean): Promise<void> {
+    await this.attempt(() => this.link.ask({ do: 'listen', on }));
+    await this.meetAgents();
+  }
+
+  private async meetAgents(): Promise<void> {
+    const agents = await this.quietly(() => get(this.link, { do: 'agents' }, 'agents'));
+    if (agents) this.agents = agents;
+  }
+
+  private follows(run: Run): void {
+    const others = this.runs.filter(({ id }) => id !== run.id);
+    // A turn in a terminal that changed nothing has nothing to show here.
+    const over = run.status !== null && run.quote === null && run.trouble === null;
+    // What ended before gives way to what starts now.
+    const kept = run.status === null ? others.filter(({ status }) => status === null) : others;
+    this.runs = over ? kept : [...kept, run];
+  }
+
   /** Shows a commit or the present. While one is on its way, only the latest wish counts. */
   async travel(commit: string | null): Promise<void> {
     this.wanted = commit;
@@ -238,7 +291,10 @@ export class Session {
     for (const patch of early) this.apply(patch);
     this.moment = this.wanted = null;
     this.past = null;
+    this.runs = [];
     void this.remember();
+    void this.meetAgents();
+    void this.quietly(() => get(this.link, { do: 'runs' }, 'runs')).then((runs) => runs?.forEach((run) => this.follows(run)));
   }
 
   private apply(patch: Patch): void {
@@ -260,6 +316,9 @@ export class Session {
         break;
       case 'words':
         this.words = event.value;
+        break;
+      case 'run':
+        this.follows(event.value);
         break;
       case 'committed':
         void this.remember();
