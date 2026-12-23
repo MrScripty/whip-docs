@@ -92,19 +92,19 @@ watches an agent change it, and later finds their own words attached to it.
 
 | | Goal | State |
 | --- | --- | --- |
-| 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Active` |
-| 2 | Site model: new scene and interface on the live model | `Planned` |
+| 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Complete` |
+| 2 | Site model: new scene and interface on the live model | `Active` |
 | 3 | Words and time: intent in the project, history, timeline | `Planned` |
 | 4 | Agents: scoped prompts, live work, hooks, Pumas | `Planned` |
 | 5 | Finish: accessibility, scale, packaging, documentation | `Planned` |
 
-Next slice: milestone 1.
+Next slice: milestone 2.
 
 ## Acceptance
 
 | Id | Claim | Evidence | Status |
 | --- | --- | --- | --- |
-| A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `pending` |
+| A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`) |
 | A2 | An argument is followed across files to where it was formed | integration + user-workflow | `pending` |
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `pending` |
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |

@@ -10,6 +10,7 @@ use crate::syntax::{self, Coverage, DeclarationKind, Dialect, FileAnalysis, Rela
 
 /// What a part is. The interface gives each its own shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Directory,

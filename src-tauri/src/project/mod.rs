@@ -1,0 +1,553 @@
+//! One open project: read once, then kept in step with its files.
+
+mod scan;
+mod scene;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use notify::{RecursiveMode, Watcher};
+
+use crate::git::Git;
+use crate::model::{in_parallel, End, FileRecord, Manifests, Model};
+use crate::source::{read_bounded_source, ValidatedRepoPath};
+use crate::syntax::Dialect;
+use crate::wire::{self, Event, Refusal, RefusalCode, Scene};
+use scene::{compare, Changes, Drawn, Numbers};
+
+/// Receives everything the project has to say. Called from its own thread.
+pub type Listener = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// Editors and agents write in bursts; one patch per burst is enough.
+const SETTLE: Duration = Duration::from_millis(90);
+const LONGEST_WAIT: Duration = Duration::from_millis(600);
+const MAX_SOURCE_LINES: usize = 400;
+
+type Files = BTreeMap<String, Arc<FileRecord>>;
+
+struct State {
+    files: Files,
+    manifests: Manifests,
+    model: Arc<Model>,
+    numbers: Numbers,
+    drawn: Drawn,
+    truncated: bool,
+    /// Files as the last commit has them, for those that differ from it.
+    committed: HashMap<String, Option<Arc<FileRecord>>>,
+    head: Option<String>,
+}
+
+struct Shared {
+    root: ValidatedRepoPath,
+    name: String,
+    git: Option<Git>,
+    state: Mutex<State>,
+    listener: Listener,
+}
+
+enum Signal {
+    Changed(BTreeSet<String>),
+    Lost(String),
+    Stop,
+}
+
+pub struct Project {
+    shared: Arc<Shared>,
+    signals: mpsc::Sender<Signal>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Project {
+    pub fn open(path: impl AsRef<Path>, listener: Listener) -> Result<Self, Refusal> {
+        let root = ValidatedRepoPath::parse_existing_source_root(path)
+            .map_err(|error| Refusal::new(RefusalCode::Invalid, error.to_string()))?;
+        let name = root.as_path().file_name().map_or_else(
+            || "project".to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let shared = Arc::new(Shared {
+            git: Git::open(root.as_path()).ok(),
+            state: Mutex::new(State {
+                files: Files::new(),
+                manifests: Manifests::default(),
+                model: Arc::default(),
+                numbers: Numbers::default(),
+                drawn: Drawn::default(),
+                truncated: false,
+                committed: HashMap::new(),
+                head: None,
+            }),
+            root,
+            name,
+            listener,
+        });
+        let (signals, inbox) = mpsc::channel();
+        // Watching starts before reading, so that no edit falls between the two.
+        let found = scan::scan(&shared.root);
+        let watch = Watch::new(&shared, signals.clone(), &found.folders);
+        shared.load(found);
+        let worker = {
+            let shared = shared.clone();
+            std::thread::Builder::new()
+                .name("project".to_owned())
+                .spawn(move || shared.keep_in_step(&inbox, watch))
+                .map_err(|error| Refusal::new(RefusalCode::Failed, error.to_string()))?
+        };
+        Ok(Self {
+            shared,
+            signals,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        self.shared.root.as_path()
+    }
+
+    pub fn scene(&self) -> Scene {
+        let state = self.shared.state();
+        let root = self.root().to_string_lossy();
+        state
+            .drawn
+            .scene(&self.shared.name, &root, None, state.truncated)
+    }
+
+    pub fn inside(&self, key: &str) -> Result<wire::Trace, Refusal> {
+        let model = self.shared.state().model.clone();
+        let end = model.end(key).ok_or_else(gone)?;
+        Ok(told(&model, model.inside(end)))
+    }
+
+    pub fn trace(&self, place: &wire::Place, way: wire::Way) -> Result<wire::Trace, Refusal> {
+        let model = self.shared.state().model.clone();
+        let place = place_in(&model, place).ok_or_else(gone)?;
+        let way = match way {
+            wire::Way::Origin => crate::model::Way::Origin,
+            wire::Way::Use => crate::model::Way::Use,
+        };
+        let trace = model.trace(place, way).ok_or_else(gone)?;
+        Ok(told(&model, trace))
+    }
+
+    pub fn source(&self, key: &str) -> Result<wire::Source, Refusal> {
+        let model = self.shared.state().model.clone();
+        let (file, line, end_line) = match model.end(key).ok_or_else(gone)? {
+            End::File(ix) => (ix, 1, model.files[ix as usize].lines),
+            End::Symbol(at) => {
+                let (file, symbol) = model.part(at);
+                (file, symbol.line, symbol.end_line)
+            }
+        };
+        let path = model.files[file as usize].path.clone();
+        let text = read_bounded_source(&self.shared.root, &path)
+            .map_err(|error| Refusal::new(RefusalCode::Gone, error))?;
+        let wanted = (end_line + 1).saturating_sub(line) as usize;
+        let lines: Vec<&str> = text
+            .lines()
+            .skip(line as usize - 1)
+            .take(wanted.min(MAX_SOURCE_LINES))
+            .collect();
+        Ok(wire::Source {
+            path,
+            line,
+            text: lines.join("\n"),
+            truncated: wanted > MAX_SOURCE_LINES,
+        })
+    }
+}
+
+impl Drop for Project {
+    /// Closing waits for the worker, so nothing reads the project afterwards.
+    fn drop(&mut self) {
+        let _ = self.signals.send(Signal::Stop);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn gone() -> Refusal {
+    Refusal::new(RefusalCode::Gone, "This part is no longer in the project.")
+}
+
+/// Watches the project's own folders one by one. A recursive watch would also cover
+/// dependencies and build output, which can be a hundred times larger.
+struct Watch {
+    watcher: Option<notify::RecommendedWatcher>,
+    folders: BTreeSet<String>,
+}
+
+impl Watch {
+    fn new(shared: &Arc<Shared>, signals: mpsc::Sender<Signal>, folders: &[String]) -> Self {
+        let root = shared.root.as_path().to_owned();
+        let git = shared.git.as_ref().map(|git| git.folder.clone());
+        let handler = move |event: notify::Result<notify::Event>| {
+            let signal = match event {
+                Ok(event) if event.kind.is_access() => return,
+                Ok(event) => {
+                    let paths: BTreeSet<String> = event
+                        .paths
+                        .iter()
+                        .filter_map(|path| match &git {
+                            Some(git) if path.starts_with(git) => {
+                                // Only a moved HEAD matters; Git writes much more.
+                                path.ends_with("logs/HEAD").then(|| HEAD_MOVED.to_owned())
+                            }
+                            _ => scan::relative(&root, path),
+                        })
+                        .collect();
+                    if paths.is_empty() {
+                        return;
+                    }
+                    Signal::Changed(paths)
+                }
+                Err(error) => Signal::Lost(error.to_string()),
+            };
+            // The project may already be closing.
+            let _ = signals.send(signal);
+        };
+        let mut watch = Self {
+            watcher: notify::recommended_watcher(handler).ok(),
+            folders: BTreeSet::new(),
+        };
+        let mut failed = watch.watcher.is_none();
+        if let Some(watcher) = &mut watch.watcher {
+            if let Some(git) = &shared.git {
+                let _ = watcher.watch(&git.folder.join("logs"), RecursiveMode::NonRecursive);
+            }
+        }
+        failed |= !watch.follow(shared.root.as_path(), folders);
+        if failed {
+            (shared.listener)(Event::Unwatched {
+                message: "Changes to this folder cannot be followed. Reopen it to refresh."
+                    .to_owned(),
+            });
+        }
+        watch
+    }
+
+    /// Adds new folders and forgets removed ones. False when some cannot be watched.
+    fn follow(&mut self, root: &Path, folders: &[String]) -> bool {
+        let wanted: BTreeSet<String> = folders.iter().cloned().collect();
+        let Some(watcher) = &mut self.watcher else {
+            return false;
+        };
+        let mut all = true;
+        for folder in wanted.difference(&self.folders) {
+            all &= watcher
+                .watch(&root.join(folder), RecursiveMode::NonRecursive)
+                .is_ok();
+        }
+        for folder in self.folders.difference(&wanted) {
+            let _ = watcher.unwatch(&root.join(folder));
+        }
+        self.folders = wanted;
+        all
+    }
+}
+
+const HEAD_MOVED: &str = ".git/HEAD";
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        // Every change to the state is a whole replacement, so it is never half done.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read(&self, path: &str, dialect: Dialect) -> Option<Arc<FileRecord>> {
+        let text = read_bounded_source(&self.root, path).ok()?;
+        Some(Arc::new(FileRecord::read(path, &text, dialect)))
+    }
+
+    fn load(&self, found: scan::Scan) {
+        let total = found.files.len() as u32;
+        let done = AtomicU32::new(0);
+        let read = in_parallel(found.files.len(), |ix| {
+            let (path, dialect) = &found.files[ix];
+            let record = self.read(path, *dialect);
+            let now = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if now % 64 == 0 || now == total {
+                (self.listener)(Event::Reading { done: now, total });
+            }
+            record
+        });
+        let files: Files = read
+            .into_iter()
+            .flatten()
+            .map(|record| (record.path.clone(), record))
+            .collect();
+        let model = Arc::new(Model::build(
+            files.values().cloned().collect(),
+            found.manifests.clone(),
+        ));
+        {
+            let mut state = self.state();
+            state.files = files;
+            state.manifests = found.manifests;
+            state.truncated = found.truncated;
+            state.model = model;
+        }
+        self.recall_commit();
+        self.draw(&BTreeSet::new());
+    }
+
+    /// Reads the committed version of every file that differs from it.
+    fn recall_commit(&self) {
+        let Some(git) = &self.git else { return };
+        let head = git.head();
+        let unclean: Vec<String> = git
+            .unclean()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|path| scan::reads(path))
+            .collect();
+        let tree: HashMap<String, String> = head
+            .as_deref()
+            .and_then(|head| git.tree(head).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let wanted: Vec<(String, Option<String>)> = unclean
+            .into_iter()
+            .map(|path| {
+                let id = tree.get(&path).cloned();
+                (path, id)
+            })
+            .collect();
+        let ids: Vec<String> = wanted.iter().filter_map(|(_, id)| id.clone()).collect();
+        let texts = git.blobs(&ids).unwrap_or_default();
+        let dialect_of = self.dialects();
+        let committed = wanted
+            .into_iter()
+            .map(|(path, id)| {
+                let record = id
+                    .and_then(|id| texts.get(&id))
+                    .map(|text| Arc::new(FileRecord::read(&path, text, dialect_of(&path))));
+                (path, record)
+            })
+            .collect();
+        let mut state = self.state();
+        state.committed = committed;
+        state.head = head;
+    }
+
+    fn dialects(&self) -> impl Fn(&str) -> Dialect {
+        let header = scan::header_dialect(self.state().files.values().map(|f| f.dialect));
+        move |path| crate::syntax::route(path, None).unwrap_or(header)
+    }
+
+    /// Draws the current model and tells what changed since it was last drawn.
+    fn draw(&self, edited: &BTreeSet<String>) {
+        let mut state = self.state();
+        let State {
+            files,
+            model,
+            numbers,
+            drawn,
+            committed,
+            ..
+        } = &mut *state;
+        let changes: Changes = compare(
+            committed
+                .iter()
+                .map(|(path, old)| {
+                    let now = files.get(path).map(AsRef::as_ref);
+                    (path.as_str(), old.as_deref(), now)
+                })
+                .filter(|(_, old, now)| old.is_some() || now.is_some()),
+        );
+        let next = Drawn::new(&self.name, model, &changes, numbers);
+        let first = drawn.nodes.is_empty();
+        let touched = edited.iter().map(|key| numbers.of(key)).collect();
+        let patch = drawn.patch(&next, touched);
+        *drawn = next;
+        // Sent while the state is held, so patches arrive in the order they apply.
+        if let Some(patch) = patch.filter(|_| !first) {
+            (self.listener)(Event::Patch(patch));
+        }
+    }
+
+    fn keep_in_step(self: Arc<Self>, inbox: &mpsc::Receiver<Signal>, mut watch: Watch) {
+        while let Ok(signal) = inbox.recv() {
+            let mut paths = match signal {
+                Signal::Changed(paths) => paths,
+                Signal::Lost(message) => {
+                    (self.listener)(Event::Unwatched { message });
+                    continue;
+                }
+                Signal::Stop => return,
+            };
+            let started = Instant::now();
+            while started.elapsed() < LONGEST_WAIT {
+                match inbox.recv_timeout(SETTLE) {
+                    Ok(Signal::Changed(more)) => paths.extend(more),
+                    Ok(Signal::Lost(_)) => {}
+                    Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => break,
+                }
+            }
+            self.update(&paths, &mut watch);
+        }
+    }
+
+    fn update(&self, paths: &BTreeSet<String>, watch: &mut Watch) {
+        let committed = paths.contains(HEAD_MOVED);
+        let known = |path: &String| self.state().files.contains_key(path);
+        // Anything that can change which files belong needs a fresh look at the folder.
+        let rescan = paths.iter().any(|path| {
+            scan::is_manifest(path)
+                || !known(path) && (scan::reads(path) || self.root.as_path().join(path).is_dir())
+                || watch.folders.contains(path)
+        });
+        let (mut files, mut manifests, mut truncated) = {
+            let state = self.state();
+            (
+                state.files.clone(),
+                state.manifests.clone(),
+                state.truncated,
+            )
+        };
+        let mut wanted: Vec<(String, Dialect)> = Vec::new();
+        if rescan {
+            let found = scan::scan(&self.root);
+            watch.follow(self.root.as_path(), &found.folders);
+            files.retain(|path, _| {
+                found
+                    .files
+                    .binary_search_by(|(other, _)| other.cmp(path))
+                    .is_ok()
+            });
+            for (path, dialect) in found.files {
+                if paths.contains(&path) || !files.contains_key(&path) {
+                    wanted.push((path, dialect));
+                }
+            }
+            manifests = found.manifests;
+            truncated = found.truncated;
+        } else {
+            for path in paths {
+                if let Some(record) = files.get(path) {
+                    wanted.push((path.clone(), record.dialect));
+                }
+            }
+        }
+        let read = in_parallel(wanted.len(), |ix| self.read(&wanted[ix].0, wanted[ix].1));
+        let mut edited = BTreeSet::new();
+        for ((path, _), record) in wanted.iter().zip(read) {
+            let Some(record) = record else {
+                files.remove(path);
+                continue;
+            };
+            let before = files.get(path);
+            if before.is_some_and(|before| before.digest == record.digest) {
+                continue;
+            }
+            edited.insert(path.clone());
+            edited.extend(
+                compare([(
+                    path.as_str(),
+                    before.map(AsRef::as_ref),
+                    Some(record.as_ref()),
+                )])
+                .now
+                .into_keys(),
+            );
+            files.insert(path.clone(), record);
+        }
+        let same = {
+            let state = self.state();
+            edited.is_empty() && state.files.len() == files.len() && state.manifests == manifests
+        };
+        if !same {
+            let model = Arc::new(Model::build(
+                files.values().cloned().collect(),
+                manifests.clone(),
+            ));
+            let mut state = self.state();
+            state.files = files;
+            state.manifests = manifests;
+            state.truncated = truncated;
+            state.model = model;
+        }
+        if !same || committed {
+            self.recall_commit();
+            self.draw(&edited);
+        }
+    }
+}
+
+fn place_in(model: &Model, place: &wire::Place) -> Option<crate::model::Place> {
+    use crate::model::Place as P;
+    let file = |path: &str| match model.end(path)? {
+        End::File(ix) => Some(ix),
+        End::Symbol(_) => None,
+    };
+    let symbol = |key: &str| match model.end(key)? {
+        End::Symbol(at) => Some(at),
+        End::File(_) => None,
+    };
+    Some(match place {
+        wire::Place::Slot { file: path, index } => P::Slot(file(path)?, *index),
+        wire::Place::Call { file: path, index } => P::Call(file(path)?, *index),
+        wire::Place::Argument {
+            file: path,
+            call,
+            position,
+        } => P::Argument(file(path)?, *call, *position),
+        wire::Place::Return { key } => P::Return(symbol(key)?),
+        wire::Place::Memory { key } => P::Memory(symbol(key)?),
+    })
+}
+
+fn told(model: &Model, trace: crate::model::Trace) -> wire::Trace {
+    use crate::model::Place as P;
+    let path = |ix: u32| model.files[ix as usize].path.clone();
+    let steps = trace
+        .steps
+        .into_iter()
+        .map(|step| wire::Step {
+            place: match step.place {
+                P::Slot(file, index) => wire::Place::Slot {
+                    file: path(file),
+                    index,
+                },
+                P::Call(file, index) => wire::Place::Call {
+                    file: path(file),
+                    index,
+                },
+                P::Argument(file, call, position) => wire::Place::Argument {
+                    file: path(file),
+                    call,
+                    position,
+                },
+                P::Return(symbol) => wire::Place::Return {
+                    key: model.key(End::Symbol(symbol)),
+                },
+                P::Memory(symbol) => wire::Place::Memory {
+                    key: model.key(End::Symbol(symbol)),
+                },
+            },
+            kind: step.kind,
+            name: step.name,
+            text: step.text,
+            within: model.key(step.within),
+            line: step.line,
+            target: step.target.map(|end| model.key(end)),
+            exact: step.exact,
+            hops: step.hops,
+        })
+        .collect();
+    wire::Trace {
+        steps,
+        links: trace.links,
+        truncated: trace.truncated,
+    }
+}

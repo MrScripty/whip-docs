@@ -18,6 +18,7 @@ pub use record::{FileRecord, Kind, Symbol};
 pub use trace::{Inside, Place, Step, StepKind, Trace, Way};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
     Call,
