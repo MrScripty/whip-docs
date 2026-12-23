@@ -247,9 +247,9 @@ export class SiteScene {
   /** The project was edited; `patch` has already been applied to it. */
   update(patch: Patch): void {
     if (!this.project) return;
-    this.layout.update(this.project);
+    this.layout.update(this.project, patch);
     this.underway = null;
-    this.forgetRelations();
+    if (!this.web?.outlasts(patch)) this.forgetRelations();
     this.leave(patch.gone);
     const now = performance.now();
     for (const id of patch.touched) this.warm.set(id, now);

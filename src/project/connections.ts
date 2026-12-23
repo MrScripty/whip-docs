@@ -25,11 +25,13 @@ export function connections(project: Project, id: number): Connections {
   const coarse = node?.kind === 'file' || node?.kind === 'directory' || node?.kind === 'module';
   const relies = new Map<number, Connection>();
   const used = new Map<number, Connection>();
-  for (const inner of project.within(id)) {
+  // Nothing lies outside the project itself.
+  const inside = new Set(node?.parent === null ? [] : project.within(id));
+  for (const inner of inside) {
     for (const edge of project.edgesOf(inner)) {
       const out = edge.from === inner;
       const other = out ? edge.to : edge.from;
-      if (project.contains(id, other)) continue;
+      if (inside.has(other)) continue;
       const seen = coarse ? fileOf(project, other) : owner(project, other);
       if (!seen) continue;
       const side = out ? relies : used;
