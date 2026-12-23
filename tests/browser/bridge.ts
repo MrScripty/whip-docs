@@ -59,6 +59,10 @@ export async function show(folder: Folder, programs?: string, alone = false): Pr
   const browser = await chromium.launch({
     ...(process.env.WHIP_BROWSER ? { executablePath: process.env.WHIP_BROWSER } : { channel: 'chrome' }),
     args: ['--enable-unsafe-swiftshader'],
+  }).catch((error: unknown) => {
+    // Left alone, it would keep the test waiting for ever.
+    bridge.kill();
+    throw error;
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const complaints: string[] = [];
