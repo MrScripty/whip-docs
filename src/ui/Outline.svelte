@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import type { Node } from '../project/Project.ts';
   import { roleOf } from '../project/words.ts';
   import Glyph from './Glyph.svelte';
@@ -40,22 +42,24 @@
     if (session.selected !== null) requestAnimationFrame(() => host?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }));
   });
 
-  function go(id: number | undefined): void {
+  /** The focus moves before the next key can arrive, or that key would act on the wrong row. */
+  async function go(id: number | undefined): Promise<void> {
     if (id === undefined) return;
     session.select(id);
-    requestAnimationFrame(() => host.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus());
+    await tick();
+    host.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
   }
 
   function key(event: KeyboardEvent, row: Row): void {
     const index = rows.indexOf(row);
-    if (event.key === 'ArrowDown') go(rows[index + 1]?.id);
-    else if (event.key === 'ArrowUp') go(rows[index - 1]?.id);
-    else if (event.key === 'Home') go(rows[0]?.id);
-    else if (event.key === 'End') go(rows.at(-1)?.id);
+    if (event.key === 'ArrowDown') void go(rows[index + 1]?.id);
+    else if (event.key === 'ArrowUp') void go(rows[index - 1]?.id);
+    else if (event.key === 'Home') void go(rows[0]?.id);
+    else if (event.key === 'End') void go(rows.at(-1)?.id);
     else if (event.key === 'ArrowRight' && row.open === false) opened[row.id] = true;
-    else if (event.key === 'ArrowRight' && row.open) go(rows[index + 1]?.id);
+    else if (event.key === 'ArrowRight' && row.open) void go(rows[index + 1]?.id);
     else if (event.key === 'ArrowLeft' && row.open) opened[row.id] = false;
-    else if (event.key === 'ArrowLeft') go(rows.find((other) => other.id === row.node.parent)?.id);
+    else if (event.key === 'ArrowLeft') void go(rows.find((other) => other.id === row.node.parent)?.id);
     else if (event.key === 'Enter' || event.key === ' ') {
       session.select(row.id);
       if (row.open !== null) opened[row.id] = !row.open;
