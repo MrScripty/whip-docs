@@ -1,13 +1,25 @@
 use super::*;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, ParseOptions, Parser, Tree};
 
 const MAX_NODES: usize = 250_000;
 const MAX_DECLARATIONS: usize = 4096;
 const MAX_FACTS: usize = 8192;
 const MAX_DIAGNOSTICS: usize = 128;
 
-pub fn analyze_file(path: &str, source: &str, dialect: Dialect) -> FileAnalysis {
+/// Fields that hold a written type.
+const TYPE_FIELDS: [&str; 6] = [
+    "type",
+    "return_type",
+    "returns",
+    "trait",
+    "bound",
+    "default_type",
+];
+
+/// The inventory of a file, and the tree it was taken from for whoever reads on.
+pub fn analyze_file(path: &str, source: &str, dialect: Dialect) -> (FileAnalysis, Option<Tree>) {
     let mut file = FileAnalysis {
         identity: FileIdentity {
             path: path.to_owned(),
@@ -22,6 +34,7 @@ pub fn analyze_file(path: &str, source: &str, dialect: Dialect) -> FileAnalysis 
         relations: Vec::new(),
         diagnostics: Vec::new(),
     };
+    let mut tree = None;
     if source.len() as u64 > crate::source::MAX_SOURCE_BYTES {
         diagnostic(
             &mut file,
@@ -31,7 +44,7 @@ pub fn analyze_file(path: &str, source: &str, dialect: Dialect) -> FileAnalysis 
         );
         file.identity.coverage = Coverage::Unavailable;
     } else {
-        parse_region(&mut file, source, dialect, 0, None);
+        tree = parse_region(&mut file, source, dialect, 0, None);
     }
     file.declarations.sort_by(|a, b| {
         a.range
@@ -44,7 +57,7 @@ pub fn analyze_file(path: &str, source: &str, dialect: Dialect) -> FileAnalysis 
         serde_json::to_vec(&(&file.declarations, &file.relations, &file.diagnostics))
             .expect("serializable syntax metadata");
     file.identity.structure_digest = hash(structural_bytes);
-    file
+    (file, tree)
 }
 
 fn diagnostic(file: &mut FileAnalysis, code: &str, range: Option<ByteRange>, message: &str) {
@@ -82,7 +95,7 @@ fn text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
 }
 
 /// One parse with a fixed time budget, so no file can hold the application.
-pub(crate) fn parse_bounded(parser: &mut Parser, source: &str) -> Option<tree_sitter::Tree> {
+pub(crate) fn parse_bounded(parser: &mut Parser, source: &str) -> Option<Tree> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut stop = |_: &tree_sitter::ParseState| Instant::now() >= deadline;
     parser.parse_with_options(
@@ -97,8 +110,8 @@ fn parse_region(
     source: &str,
     dialect: Dialect,
     offset: usize,
-    parent: Option<String>,
-) {
+    parent: Option<Rc<str>>,
+) -> Option<Tree> {
     let grammar = GrammarIdentity {
         dialect,
         grammar: dialect.grammar_identity().to_owned(),
@@ -115,7 +128,7 @@ fn parse_region(
             "Pinned grammar is incompatible with the engine.",
         );
         file.identity.coverage = Coverage::Unavailable;
-        return;
+        return None;
     }
     let tree = parse_bounded(&mut parser, source);
     let Some(tree) = tree else {
@@ -125,7 +138,7 @@ fn parse_region(
             None,
             "Parser exceeded its bounded time budget.",
         );
-        return;
+        return None;
     };
     if tree.root_node().has_error() {
         diagnostic(
@@ -139,9 +152,11 @@ fn parse_region(
     let template_deadline = Instant::now() + Duration::from_secs(2);
     let mut template_regions = 0;
     // Iterative traversal avoids stack overflow on adversarial nesting.
-    let mut pending = vec![(tree.root_node(), parent)];
+    // Asking a node for its parent searches down from the root, so parents come along.
+    let mut pending = vec![(tree.root_node(), None, parent)];
+    let type_fields = TYPE_FIELDS.map(|name| tree.language().field_id_for_name(name));
     let mut visited = 0;
-    while let Some((node, inherited_owner)) = pending.pop() {
+    while let Some((node, around, inherited_owner)) = pending.pop() {
         visited += 1;
         if visited > MAX_NODES
             || file.declarations.len() >= MAX_DECLARATIONS
@@ -349,7 +364,7 @@ fn parse_region(
                                         node.parent().unwrap().kind()
                                     ),
                                     dialect: Dialect::Svelte5,
-                                    parent_id: inherited_owner.clone(),
+                                    parent_id: inherited_owner.as_deref().map(str::to_owned),
                                     range: binding.range,
                                     name_range: binding.name_range,
                                     header_complete: true,
@@ -419,7 +434,7 @@ fn parse_region(
         if let Some((code, message)) = known_inventory_limit(node, dialect) {
             diagnostic(file, code, Some(span(node, offset)), message);
         }
-        let names = declaration_names(node, dialect);
+        let names = declaration_names(node, around, dialect);
         let callable = callable_region(node, dialect);
         if callable
             && (names.is_empty()
@@ -530,7 +545,7 @@ fn parse_region(
                 kind,
                 syntax_kind: node.kind().to_owned(),
                 dialect,
-                parent_id: owner.clone(),
+                parent_id: owner.as_deref().map(str::to_owned),
                 range,
                 name_range,
                 header_complete,
@@ -549,7 +564,7 @@ fn parse_region(
                 }
             }
             if single_name {
-                owner = Some(id);
+                owner = Some(id.into());
             }
         }
         if let Some(kind) = relation_kind(node) {
@@ -558,28 +573,21 @@ fn parse_region(
                 .or_else(|| node.child_by_field_name("name"))
                 .unwrap_or(node);
             file.relations.push(RelationFact {
-                owner_id: owner.clone(),
+                owner_id: owner.as_deref().map(str::to_owned),
                 kind,
                 range: span(node, offset),
                 target_range: span(target, offset),
                 qualification: "written_syntax_unresolved".to_owned(),
             });
         }
-        for field in [
-            "type",
-            "return_type",
-            "returns",
-            "trait",
-            "bound",
-            "default_type",
-        ] {
+        for field in type_fields.into_iter().flatten() {
             if dialect == Dialect::CSharp && node.kind() == "variable_declaration" {
                 continue;
             }
-            if let Some(typ) = node.child_by_field_name(field) {
+            if let Some(typ) = node.child_by_field_id(field.get()) {
                 if typ.is_named() {
                     file.relations.push(RelationFact {
-                        owner_id: owner.clone(),
+                        owner_id: owner.as_deref().map(str::to_owned),
                         kind: RelationKind::WrittenType,
                         range: span(node, offset),
                         target_range: span(typ, offset),
@@ -591,7 +599,7 @@ fn parse_region(
         if dialect == Dialect::C && node.kind() == "bitint_type" {
             if let Some(width) = node.child_by_field_name("width") {
                 file.relations.push(RelationFact {
-                    owner_id: owner.clone(),
+                    owner_id: owner.as_deref().map(str::to_owned),
                     kind: RelationKind::WrittenType,
                     range: span(node, offset),
                     target_range: span(width, offset),
@@ -603,7 +611,7 @@ fn parse_region(
             && matches!(node.kind(), "user_type" | "named_type" | "type")
         {
             file.relations.push(RelationFact {
-                owner_id: owner.clone(),
+                owner_id: owner.as_deref().map(str::to_owned),
                 kind: RelationKind::WrittenType,
                 range: span(node, offset),
                 target_range: span(node, offset),
@@ -620,9 +628,10 @@ fn parse_region(
             );
         }
         for child in children(node).into_iter().rev() {
-            pending.push((child, owner.clone()));
+            pending.push((child, Some(node), owner.clone()));
         }
     }
+    Some(tree)
 }
 
 // Python's upstream primary-expression rule admits starred patterns in invalid
@@ -907,23 +916,22 @@ fn known_inventory_limit(node: Node<'_>, dialect: Dialect) -> Option<(&'static s
     }
 }
 
-fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, Node<'_>)> {
+fn declaration_names<'t>(
+    node: Node<'t>,
+    around: Option<Node<'t>>,
+    dialect: Dialect,
+) -> Vec<(DeclarationKind, Node<'t>)> {
     use DeclarationKind as K;
     let typ = node.kind();
     if dialect == Dialect::Kotlin {
-        if typ == "variable_declaration"
-            && node
-                .parent()
-                .is_some_and(|p| p.kind() == "lambda_parameters")
+        if typ == "variable_declaration" && around.is_some_and(|p| p.kind() == "lambda_parameters")
         {
             return child_kind(node, &["identifier"])
                 .map(|name| vec![(K::Parameter, name)])
                 .unwrap_or_default();
         }
         if typ == "variable_declaration"
-            && node
-                .parent()
-                .is_some_and(|p| p.kind() == "property_declaration")
+            && around.is_some_and(|p| p.kind() == "property_declaration")
         {
             return Vec::new();
         }
@@ -968,14 +976,10 @@ fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, 
             };
             return zig_binding_names(node)
                 .into_iter()
-                .map(|name| (kind.clone(), name))
+                .map(|name| (kind, name))
                 .collect();
         }
-        if typ == "container_field"
-            && node
-                .parent()
-                .is_some_and(|p| p.kind() == "enum_declaration")
-        {
+        if typ == "container_field" && around.is_some_and(|p| p.kind() == "enum_declaration") {
             return node
                 .child_by_field_name("name")
                 .filter(|n| n.kind() == "identifier")
@@ -1015,7 +1019,7 @@ fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, 
         typ,
         "struct_specifier" | "enum_specifier" | "union_specifier"
     ) && node.child_by_field_name("body").is_none()
-        && node.parent().is_some_and(|p| {
+        && around.is_some_and(|p| {
             !(matches!(p.kind(), "translation_unit" | "type_definition")
                 || p.kind() == "declaration" && p.named_child_count() == 1)
         })
@@ -1091,9 +1095,7 @@ fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, 
             K::TypeAlias
         }
         "identifier"
-            if node
-                .parent()
-                .is_some_and(|p| matches!(p.kind(), "parameters" | "formal_parameters"))
+            if around.is_some_and(|p| matches!(p.kind(), "parameters" | "formal_parameters"))
                 && matches!(
                     dialect,
                     Dialect::JavaScript | Dialect::Jsx | Dialect::Python | Dialect::Lua
@@ -1222,7 +1224,7 @@ fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, 
     candidates
         .into_iter()
         .map(|name| {
-            let mut selected = kind.clone();
+            let mut selected = kind;
             if matches!(dialect, Dialect::C | Dialect::Cpp)
                 && (typ == "declaration" || dialect == Dialect::Cpp && typ == "field_declaration")
                 && name
@@ -1233,8 +1235,7 @@ fn declaration_names(node: Node<'_>, dialect: Dialect) -> Vec<(DeclarationKind, 
             }
             if dialect == Dialect::CSharp
                 && typ == "variable_declarator"
-                && node
-                    .parent()
+                && around
                     .and_then(|p| p.parent())
                     .is_some_and(|p| p.kind() == "field_declaration")
             {

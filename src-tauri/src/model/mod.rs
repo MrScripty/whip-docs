@@ -8,10 +8,12 @@ mod trace;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use foldhash::HashMap;
 use std::sync::Arc;
 
 use serde::Serialize;
+
+use crate::flow::deep_thread;
 
 pub use modules::Manifests;
 pub use record::{FileRecord, Kind, Symbol, Unread};
@@ -90,13 +92,12 @@ pub struct Model {
     callers: HashMap<End, Vec<(u32, u32)>>,
     pub edges: HashMap<(End, End, EdgeKind), Weight>,
     pub reach: Reach,
-    keys: HashMap<String, End>,
     manifests: Manifests,
-    types: link::Types,
+    types: Arc<link::Types>,
 }
 
 impl Model {
-    /// Links every file. Files keep the order given, which should be by path.
+    /// Links every file. They must come sorted by path.
     pub fn build(files: Vec<Arc<FileRecord>>, manifests: Manifests) -> Self {
         let mut offsets = Vec::with_capacity(files.len());
         let mut total = 0;
@@ -144,13 +145,6 @@ impl Model {
                 weight.exact |= edge.exact;
             }
         }
-        for (ix, file) in (0..).zip(&files) {
-            model.keys.insert(file.path.clone(), End::File(ix));
-            for (at, symbol) in (offsets[ix as usize]..).zip(&file.symbols) {
-                let key = format!("{}#{}", file.path, symbol.key);
-                model.keys.insert(key, End::Symbol(at));
-            }
-        }
         model.files = files;
         model.offsets = offsets;
         model.manifests = manifests;
@@ -159,7 +153,20 @@ impl Model {
     }
 
     pub fn end(&self, key: &str) -> Option<End> {
-        self.keys.get(key).copied()
+        let file = |path: &str| {
+            let found = self.files.binary_search_by(|file| (*file.path).cmp(path));
+            found.ok().map(|ix| ix as u32)
+        };
+        if let Some(ix) = file(key) {
+            return Some(End::File(ix));
+        }
+        // Paths may hold a `#` as well as names.
+        key.match_indices('#').find_map(|(at, _)| {
+            let ix = file(&key[..at])?;
+            let symbols = &self.files[ix as usize].symbols;
+            let local = symbols.iter().position(|s| s.key == key[at + 1..])?;
+            Some(End::Symbol(self.at(ix, local as u32)))
+        })
     }
 
     pub fn key(&self, end: End) -> String {
@@ -208,7 +215,7 @@ pub(crate) fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Syn
     let mut results: Vec<(usize, T)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
-                scope.spawn(|| {
+                deep_thread(scope, || {
                     let mut done = Vec::new();
                     loop {
                         let ix = next.fetch_add(1, Ordering::Relaxed);
@@ -218,6 +225,7 @@ pub(crate) fn in_parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Syn
                         done.push((ix, work(ix)));
                     }
                 })
+                .expect("a thread can be started")
             })
             .collect();
         workers

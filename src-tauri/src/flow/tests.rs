@@ -4,8 +4,8 @@ use crate::syntax::{analyze_file, route, Dialect};
 /// The flow of one file as readable lines.
 fn dump(path: &str, dialect: Dialect, source: &str) -> String {
     use std::fmt::Write as _;
-    let analysis = analyze_file(path, source, dialect);
-    let flow = read(source, &analysis);
+    let (analysis, tree) = analyze_file(path, source, dialect);
+    let flow = read(source, &analysis, tree.as_ref());
     let name = |ix: Option<Ix>| {
         ix.map_or("-".into(), |i| {
             analysis.declarations[i as usize].name.clone()
@@ -15,11 +15,11 @@ fn dump(path: &str, dialect: Dialect, source: &str) -> String {
         let root = match &p.root {
             Root::Slot(i) => format!("${}", flow.slots[*i as usize].name),
             Root::This => "@".into(),
-            Root::Name(n) => n.clone(),
+            Root::Name(n) => n.to_string(),
             Root::Call(i) => format!("call{i}"),
         };
         std::iter::once(root)
-            .chain(p.rest.clone())
+            .chain(p.rest.iter().map(|part| part.to_string()))
             .collect::<Vec<_>>()
             .join(".")
     };
@@ -151,9 +151,9 @@ fn reads_value_flow_in_every_dialect() {
 #[test]
 fn stops_at_its_bounds_and_says_so() {
     let source = format!("fn f() {{ {}1{} }}", "g(".repeat(450), ")".repeat(450));
-    let analysis = analyze_file("deep.rs", &source, Dialect::Rust);
-    assert!(read(&source, &analysis).truncated);
+    let (analysis, tree) = analyze_file("deep.rs", &source, Dialect::Rust);
+    assert!(read(&source, &analysis, tree.as_ref()).truncated);
     let chain = format!("fn f() {{ a{} }}", ".b()".repeat(3000));
-    let analysis = analyze_file("chain.rs", &chain, Dialect::Rust);
-    assert!(read(&chain, &analysis).truncated);
+    let (analysis, tree) = analyze_file("chain.rs", &chain, Dialect::Rust);
+    assert!(read(&chain, &analysis, tree.as_ref()).truncated);
 }

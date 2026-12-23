@@ -7,7 +7,7 @@ mod work;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 
 use crate::agent::{terminal, Run};
-use crate::git::Git;
+use crate::git::{Git, EVERYTHING};
 use crate::history::{History, MAX_COMMITS};
 use crate::model::{in_parallel, End, FileRecord, Manifests, Model, Unread};
 use crate::source::{read_bounded_source, ValidatedRepoPath};
@@ -33,6 +33,8 @@ pub type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 
 /// Editors and agents write in bursts; one patch per burst is enough.
 const SETTLE: Duration = Duration::from_millis(90);
+/// With more edited paths than this, git is asked about all files instead.
+const MOST_ASKED: usize = 100;
 const LONGEST_WAIT: Duration = Duration::from_millis(600);
 const MAX_SOURCE_LINES: usize = 400;
 /// Files whose parts are known from the start. Others are shown, and read when it matters.
@@ -50,7 +52,7 @@ struct State {
     drawn: Drawn,
     truncated: bool,
     /// Files as the last commit has them, for those that differ from it.
-    committed: HashMap<String, Option<Arc<FileRecord>>>,
+    committed: Committed,
     head: Option<String>,
     /// Set while an earlier moment is shown.
     view: Option<View>,
@@ -61,6 +63,9 @@ struct State {
     /// Turns under way in terminals, by session.
     sessions: BTreeMap<String, Session>,
 }
+
+/// What the last commit holds of files that differ from it; `None` for new ones.
+type Committed = HashMap<String, Option<Arc<FileRecord>>>;
 
 /// The project at a commit.
 struct View {
@@ -119,7 +124,7 @@ impl Project {
                 numbers: Numbers::default(),
                 drawn: Drawn::default(),
                 truncated: false,
-                committed: HashMap::new(),
+                committed: Committed::new(),
                 head: None,
                 view: None,
                 kept: Kept::default(),
@@ -672,32 +677,38 @@ impl Shared {
     }
 
     fn load(&self, found: scan::Scan) {
-        // What differs from the last commit is what somebody works on.
-        let unclean: BTreeSet<String> = self
-            .git
-            .as_ref()
-            .and_then(|git| git.unclean().ok())
-            .into_iter()
-            .flatten()
-            .collect();
-        let (first, others): (Vec<_>, Vec<_>) = found
-            .files
-            .into_iter()
-            .partition(|(path, _)| unclean.contains(path));
-        let files: Vec<_> = first.into_iter().chain(others).collect();
+        let header = scan::header_dialect(found.files.iter().map(|(_, dialect)| *dialect));
+        let mut files = found.files;
+        // With more files than are read, those somebody works on come first.
+        let unclean = (files.len() > self.most).then(|| self.unclean(&[EVERYTHING]));
+        if let Some(unclean) = &unclean {
+            let unclean: HashSet<&String> = unclean.iter().collect();
+            files.sort_by_key(|(path, _)| !unclean.contains(path));
+        }
         let total = files.len().min(self.most) as u32;
         let done = AtomicU32::new(0);
-        let read = in_parallel(files.len(), |ix| {
-            let (path, dialect) = &files[ix];
-            if ix >= self.most {
-                return self.closed(path, *dialect, Unread::Later);
-            }
-            let record = self.read(path, *dialect);
-            let now = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if now % 64 == 0 || now == total {
-                (self.listener)(Event::Reading { done: now, total });
-            }
-            record
+        let (read, committed) = std::thread::scope(|scope| {
+            let committed = scope.spawn(|| {
+                let everything = &[EVERYTHING];
+                let head = self.git.as_ref().and_then(Git::head);
+                let unclean = unclean.unwrap_or_else(|| self.unclean(everything));
+                let committed =
+                    self.committed(head.as_deref(), everything, unclean, routes(header));
+                (head, committed)
+            });
+            let read = in_parallel(files.len(), |ix| {
+                let (path, dialect) = &files[ix];
+                if ix >= self.most {
+                    return self.closed(path, *dialect, Unread::Later);
+                }
+                let record = self.read(path, *dialect);
+                let now = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if now % 64 == 0 || now == total {
+                    (self.listener)(Event::Reading { done: now, total });
+                }
+                record
+            });
+            (read, committed.join().expect("git is asked safely"))
         });
         let files: Files = read
             .into_iter()
@@ -714,55 +725,82 @@ impl Shared {
             state.manifests = found.manifests;
             state.truncated = found.truncated;
             state.model = model;
+            (state.head, state.committed) = committed;
         }
-        self.recall_commit();
         self.draw(&BTreeSet::new());
         self.recall_words();
     }
 
-    /// Reads the committed version of every file that differs from it.
-    fn recall_commit(&self) {
-        let Some(git) = &self.git else { return };
-        let head = git.head();
-        let unclean: Vec<String> = git
-            .unclean()
+    /// Files at or below the given paths that differ from the last commit.
+    fn unclean(&self, among: &[&str]) -> Vec<String> {
+        let git = self.git.as_ref();
+        git.and_then(|git| git.unclean(among).ok())
             .unwrap_or_default()
+    }
+
+    /// What a commit holds of files that differ from it.
+    fn committed(
+        &self,
+        head: Option<&str>,
+        among: &[&str],
+        unclean: Vec<String>,
+        dialect_of: impl Fn(&str) -> Dialect + Sync,
+    ) -> Committed {
+        let Some(git) = &self.git else {
+            return Committed::new();
+        };
+        let tree: HashMap<String, String> = head
+            .and_then(|head| git.tree_of(head, among).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let wanted: Vec<(String, Option<&String>)> = unclean
             .into_iter()
             .filter(|path| scan::reads(path))
-            .collect();
-        let tree: HashMap<String, String> = head
-            .as_deref()
-            .and_then(|head| git.tree(head).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        let wanted: Vec<(String, Option<String>)> = unclean
-            .into_iter()
             .map(|path| {
-                let id = tree.get(&path).cloned();
+                let id = tree.get(&path);
                 (path, id)
             })
             .collect();
-        let ids: Vec<String> = wanted.iter().filter_map(|(_, id)| id.clone()).collect();
+        let ids: Vec<String> = wanted.iter().filter_map(|(_, id)| id.cloned()).collect();
         let texts = git.blobs(&ids).unwrap_or_default();
-        let dialect_of = self.dialects();
-        let committed = wanted
-            .into_iter()
-            .map(|(path, id)| {
-                let record = id
-                    .and_then(|id| texts.get(&id))
-                    .map(|text| Arc::new(FileRecord::read(&path, text, dialect_of(&path))));
-                (path, record)
-            })
-            .collect();
+        let records = in_parallel(wanted.len(), |ix| {
+            let (path, id) = &wanted[ix];
+            let text = texts.get(id.as_ref()?.as_str())?;
+            Some(Arc::new(FileRecord::read(path, text, dialect_of(path))))
+        });
+        let paths = wanted.into_iter().map(|(path, _)| path);
+        paths.zip(records).collect()
+    }
+
+    /// Asks again what differs from the last commit. While that commit stays the last,
+    /// only `edited` paths can have come to differ or stopped differing.
+    fn recall_commit(&self, edited: Option<&BTreeSet<String>>) {
+        let head = self.git.as_ref().and_then(Git::head);
+        let mut kept = None;
+        if let Some(edited) = edited.filter(|edited| edited.len() <= MOST_ASKED) {
+            let state = self.state();
+            if state.head == head {
+                let below = |path: &str| {
+                    let mut around = path.match_indices('/').map(|(end, _)| &path[..end]);
+                    edited.contains(path) || around.any(|folder| edited.contains(folder))
+                };
+                let mut committed = state.committed.clone();
+                committed.retain(|path, _| !below(path));
+                kept = Some((committed, edited.iter().map(String::as_str).collect()));
+            }
+        }
+        let (mut committed, among) = kept.unwrap_or((Committed::new(), vec![EVERYTHING]));
+        let unclean = self.unclean(&among);
+        committed.extend(self.committed(head.as_deref(), &among, unclean, self.dialects()));
         let mut state = self.state();
-        state.committed = committed;
-        state.head = head;
+        (state.head, state.committed) = (head, committed);
     }
 
     fn dialects(&self) -> impl Fn(&str) -> Dialect {
-        let header = scan::header_dialect(self.state().files.values().map(|f| f.dialect));
-        move |path| crate::syntax::route(path, None).unwrap_or(header)
+        routes(scan::header_dialect(
+            self.state().files.values().map(|f| f.dialect),
+        ))
     }
 
     /// Draws the current model and tells what changed since it was last drawn.
@@ -984,7 +1022,9 @@ impl Shared {
             state.model = model;
         }
         if !same || committed {
-            self.recall_commit();
+            // Ignore rules decide about files that nobody edited.
+            let all = look || committed || paths.iter().any(|path| scan::is_manifest(path));
+            self.recall_commit((!all).then_some(paths));
             self.draw(&edited);
             self.tell_words();
         }
@@ -992,6 +1032,11 @@ impl Shared {
             (self.listener)(Event::Committed);
         }
     }
+}
+
+/// The dialect of any path, in a project whose headers are written in `header`.
+fn routes(header: Dialect) -> impl Fn(&str) -> Dialect {
+    move |path| crate::syntax::route(path, None).unwrap_or(header)
 }
 
 fn place_in(model: &Model, place: &wire::Place) -> Option<crate::model::Place> {

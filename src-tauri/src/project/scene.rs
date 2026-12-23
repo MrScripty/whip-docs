@@ -1,6 +1,7 @@
 //! Turns a linked model into numbered nodes and edges, and finds what changed.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use foldhash::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::model::{EdgeKind, End, FileRecord, Kind, Model};
@@ -93,53 +94,59 @@ pub struct Drawn {
 
 impl Drawn {
     pub fn new(name: &str, model: &Model, changes: &Changes, numbers: &mut Numbers) -> Self {
-        let mut nodes = BTreeMap::new();
         let root = numbers.of("");
-        nodes.insert(root, folder(root, "", None, name));
-        let mut ends: HashMap<End, u32> = HashMap::new();
-        for (ix, file) in (0..).zip(&model.files) {
-            let parent = folders(&file.path, numbers, &mut nodes);
+        let mut folders = Folders {
+            nodes: vec![folder(root, "", None, name)],
+            open: vec![(0, root)],
+            path: String::new(),
+        };
+        let mut nodes = Vec::new();
+        let mut files = Vec::with_capacity(model.files.len());
+        // In the order in which the model numbers them.
+        let mut symbols = Vec::new();
+        for file in &model.files {
+            let parent = folders.around(&file.path, numbers);
             let id = numbers.of(&file.path);
-            ends.insert(End::File(ix), id);
-            nodes.insert(id, file_node(id, parent, file, changes));
-            let ids: Vec<u32> = file
+            files.push(id);
+            nodes.push(file_node(id, parent, file, changes));
+            let first = symbols.len();
+            let keys: Vec<String> = file
                 .symbols
                 .iter()
-                .map(|s| numbers.of(&format!("{}#{}", file.path, s.key)))
+                .map(|symbol| format!("{}#{}", file.path, symbol.key))
                 .collect();
-            for (local, symbol) in (0..).zip(&file.symbols) {
-                let own = ids[local as usize];
-                let key = format!("{}#{}", file.path, symbol.key);
-                ends.insert(End::Symbol(model.at(ix, local)), own);
-                let role = serde_json::to_value(&symbol.role).ok();
-                nodes.insert(
-                    own,
-                    Node {
-                        id: own,
-                        parent: Some(symbol.parent.map_or(id, |p| ids[p as usize])),
-                        kind: symbol.kind,
-                        role: role.and_then(|r| r.as_str().map(str::to_owned)),
-                        name: symbol.name.clone(),
-                        line: symbol.line,
-                        end_line: symbol.end_line,
-                        lines: symbol.end_line.saturating_sub(symbol.line) + 1,
-                        language: None,
-                        partial: false,
-                        unread: None,
-                        change: changes.now.get(&key).copied(),
-                        key,
-                    },
-                );
+            symbols.extend(keys.iter().map(|key| numbers.of(key)));
+            for ((symbol, key), at) in file.symbols.iter().zip(keys).zip(first..) {
+                nodes.push(Node {
+                    id: symbols[at],
+                    parent: Some(symbol.parent.map_or(id, |p| symbols[first + p as usize])),
+                    kind: symbol.kind,
+                    role: Some(symbol.role),
+                    name: symbol.name.clone(),
+                    line: symbol.line,
+                    end_line: symbol.end_line,
+                    lines: symbol.end_line.saturating_sub(symbol.line) + 1,
+                    language: None,
+                    partial: false,
+                    unread: None,
+                    change: changes.now.get(&key).copied(),
+                    key,
+                });
             }
         }
+        nodes.append(&mut folders.nodes);
+        let id = |end: &End| match end {
+            End::File(ix) => files[*ix as usize],
+            End::Symbol(at) => symbols[*at as usize],
+        };
         let edges = model
             .edges
             .iter()
-            .filter_map(|((from, to, kind), weight)| {
-                let ends = (*ends.get(from)?, *ends.get(to)?, *kind);
-                Some((ends, (weight.count, weight.exact)))
+            .map(|((from, to, kind), weight)| {
+                ((id(from), id(to), *kind), (weight.count, weight.exact))
             })
             .collect();
+        let nodes = nodes.into_iter().map(|node| (node.id, node)).collect();
         Self {
             nodes,
             edges,
@@ -168,29 +175,14 @@ impl Drawn {
 
     /// What turns `self` into `next`. `None` when nothing visible differs.
     pub fn patch(&self, next: &Self, touched: Vec<u32>) -> Option<Patch> {
+        let (nodes, gone) = differences(&self.nodes, &next.nodes);
+        let (edges, cut) = differences(&self.edges, &next.edges);
         let patch = Patch {
-            nodes: next
-                .nodes
-                .iter()
-                .filter(|(id, node)| self.nodes.get(id) != Some(node))
-                .map(|(_, node)| node.clone())
-                .collect(),
-            gone: self
-                .nodes
-                .keys()
-                .filter(|id| !next.nodes.contains_key(id))
-                .copied()
-                .collect(),
-            edges: next
-                .edges
-                .iter()
-                .filter(|(id, weight)| self.edges.get(id) != Some(weight))
-                .map(edge)
-                .collect(),
-            cut: self
-                .edges
-                .keys()
-                .filter(|id| !next.edges.contains_key(id))
+            nodes: nodes.into_iter().map(|(_, node)| node.clone()).collect(),
+            gone: gone.into_iter().copied().collect(),
+            edges: edges.into_iter().map(edge).collect(),
+            cut: cut
+                .into_iter()
                 .map(|(from, to, kind)| EdgeId {
                     from: *from,
                     to: *to,
@@ -201,6 +193,28 @@ impl Drawn {
         };
         (patch != Patch::default()).then_some(patch)
     }
+}
+
+/// What is new or different in `after`, and what only `before` has. Walks both side by
+/// side, because nearly everything is the same.
+#[allow(clippy::type_complexity)]
+fn differences<'a, K: Ord, V: PartialEq>(
+    before: &'a BTreeMap<K, V>,
+    after: &'a BTreeMap<K, V>,
+) -> (Vec<(&'a K, &'a V)>, Vec<&'a K>) {
+    let (mut changed, mut gone) = (Vec::new(), Vec::new());
+    let mut old = before.iter().peekable();
+    for (key, value) in after {
+        while let Some((left, _)) = old.next_if(|(old, _)| *old < key) {
+            gone.push(left);
+        }
+        let same = old.next_if(|(old, _)| *old == key);
+        if same.map(|(_, old)| old) != Some(value) {
+            changed.push((key, value));
+        }
+    }
+    gone.extend(old.map(|(left, _)| left));
+    (changed, gone)
 }
 
 fn edge(((from, to, kind), (count, exact)): (&(u32, u32, EdgeKind), &(u32, bool))) -> Edge {
@@ -231,23 +245,42 @@ fn folder(id: u32, key: &str, parent: Option<u32>, name: &str) -> Node {
     }
 }
 
-/// Makes the folders above a file and returns the nearest one.
-fn folders(path: &str, numbers: &mut Numbers, nodes: &mut BTreeMap<u32, Node>) -> u32 {
-    let mut parent = numbers.of("");
-    for (at, _) in path.match_indices('/') {
-        let key = &path[..at];
-        let id = numbers.of(key);
-        let name = key.rsplit('/').next().unwrap_or(key);
-        nodes
-            .entry(id)
-            .or_insert_with(|| folder(id, key, Some(parent), name));
-        parent = id;
+/// Makes the folders around files. Files that come in order mostly share the folder of
+/// the one before.
+struct Folders {
+    nodes: Vec<Node>,
+    path: String,
+    /// The folders `path` lies in: where the path of each ends, and its number.
+    open: Vec<(usize, u32)>,
+}
+
+impl Folders {
+    fn around(&mut self, path: &str, numbers: &mut Numbers) -> u32 {
+        let shared = self
+            .open
+            .iter()
+            .take_while(|(end, _)| {
+                *end == 0
+                    || path.as_bytes().get(*end) == Some(&b'/')
+                        && path.get(..*end) == self.path.get(..*end)
+            })
+            .count();
+        self.open.truncate(shared);
+        let (known, mut parent) = *self.open.last().expect("the project's own folder");
+        for (end, _) in path.match_indices('/').filter(|(end, _)| *end > known) {
+            let key = &path[..end];
+            let id = numbers.of(key);
+            let name = key.rsplit('/').next().unwrap_or(key);
+            self.nodes.push(folder(id, key, Some(parent), name));
+            self.open.push((end, id));
+            parent = id;
+        }
+        path.clone_into(&mut self.path);
+        parent
     }
-    parent
 }
 
 fn file_node(id: u32, parent: u32, file: &Arc<FileRecord>, changes: &Changes) -> Node {
-    let language = serde_json::to_value(file.dialect).ok();
     Node {
         id,
         key: file.path.clone(),
@@ -263,7 +296,7 @@ fn file_node(id: u32, parent: u32, file: &Arc<FileRecord>, changes: &Changes) ->
         line: 1,
         end_line: file.lines,
         lines: file.lines,
-        language: language.and_then(|l| l.as_str().map(str::to_owned)),
+        language: Some(file.dialect),
         partial: file.partial,
         unread: file.unread,
         change: changes.now.get(&file.path).copied(),

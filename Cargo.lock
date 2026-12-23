@@ -4673,6 +4673,7 @@ dependencies = [
 name = "whip-docs"
 version = "0.1.0"
 dependencies = [
+ "foldhash 0.2.0",
  "gtk",
  "ignore",
  "notify",
