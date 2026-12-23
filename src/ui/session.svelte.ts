@@ -97,6 +97,8 @@ export class Session {
   ontravel: (patch: Patch, home: boolean) => void = () => {};
 
   private readonly link: Link;
+  private wishes = 0;
+  private granted: Promise<unknown> = Promise.resolve();
   /** Edits that arrive while the project itself is still on its way. */
   private early: Patch[] | null = null;
   private asked = 0;
@@ -201,14 +203,19 @@ export class Session {
     localStorage.setItem(AGENT, agent);
   }
 
+  /** Wishes are carried out in order, and the last one is what is shown. */
   async hearTerminal(on: boolean): Promise<void> {
-    await this.attempt(() => this.link.ask({ do: 'listen', on }));
-    await this.meetAgents();
+    const mine = (this.wishes += 1);
+    this.agents = { ...this.agents, terminal: on };
+    this.granted = this.granted.then(() => this.attempt(() => this.link.ask({ do: 'listen', on })));
+    await this.granted;
+    if (mine === this.wishes) await this.meetAgents();
   }
 
   private async meetAgents(): Promise<void> {
+    const wishes = this.wishes;
     const agents = await this.quietly(() => get(this.link, { do: 'agents' }, 'agents'));
-    if (agents) this.agents = agents;
+    if (agents && wishes === this.wishes) this.agents = agents;
   }
 
   private follows(run: Run): void {
