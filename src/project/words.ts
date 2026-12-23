@@ -1,3 +1,4 @@
+import type { Step } from '../wire/Step.ts';
 import type { EdgeKind } from '../wire/EdgeKind.ts';
 import type { Node } from './Project.ts';
 
@@ -69,4 +70,12 @@ export function reached(node: Node, about: { inside: string; used: number; relie
     ...count(about.relies, 'relies on 1 part', 'parts it relies on'),
     ...count(about.notes, '1 note', 'notes'),
   ].join(', ');
+}
+
+/** A stop of a value, as code: what it is called there, and what it is made from. */
+export function written({ kind, name, text }: Pick<Step, 'kind' | 'name' | 'text'>): string {
+  const from = text.replace(/\s+/g, ' ').trim();
+  if (kind === 'call') return `${name}(${from})`;
+  if ((kind === 'local' || kind === 'memory') && from && from !== name) return `${name} = ${from}`;
+  return name;
 }

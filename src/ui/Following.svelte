@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { written } from '../project/words.ts';
   import type { Step } from '../wire/Step.ts';
   import type { Followed, Session } from './session.svelte.ts';
 
@@ -60,7 +61,7 @@
             {#each stop.steps as step, index (index)}
               <li class={step.hops === 0 ? 'start' : undefined}>
                 <span class="quiet">{WORD[step.kind]}</span>
-                <code>{step.text || step.name}</code>
+                <code>{written(step)}</code>
                 {#if !step.exact}<span class="quiet">(probably)</span>{/if}
               </li>
             {/each}
