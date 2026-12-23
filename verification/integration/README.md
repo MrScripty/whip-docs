@@ -1,5 +1,14 @@
 # Combined graph and multilingual parser
 
+Keyboard graph navigation is checked by `keyboard-navigation-browser-check.cjs`
+against the running Vite server. Set `GRAPH_TEST_ORIGIN` (default
+`http://127.0.0.1:1421`) and, if needed, `PLAYWRIGHT_MODULE` and `CHROMIUM_PATH`,
+then run `node verification/integration/keyboard-navigation-browser-check.cjs`.
+It checks Enter/Backspace traversal, every arrow direction at file/symbol levels,
+draft retention, normal text editing, nested directories, files without symbols,
+Tab compatibility, focused camera positions and geometry restoration in the Rust
+and multilingual browser fixtures. It does not exercise native Tauri IPC.
+
 The integration branch combines graph `2a6b73da3fce1ce099e91fa386986c4b2f63a44e`
 with parser `91b05b696ca4bd1121137fe2a78faac36e0f630d` and its follow-ups through
 `88d62abb68d3ba57deefb59c9878fdd43aaaa599` (extractor `whip-docs-syntax@5`), plus

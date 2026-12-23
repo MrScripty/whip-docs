@@ -97,14 +97,22 @@ mounts and disposes.
   first child directory. Arrow navigation frames a wider local context so the
   previous directory, destination, parent, siblings, and destination child
   directories remain visible during navigation.
+- With the canvas focused, `Enter` opens a directory's direct files and selects
+  the first file. At file and symbol levels, up/left select the previous item
+  and down/right select the next, wrapping within the current level. `Enter`
+  expands a file's symbols through the workspace's bounded expansion service
+  and selects its first symbol. `Backspace` collapses that file's symbols,
+  returns from files to their directory, or selects the parent directory.
+  Symbol navigation uses the workspace callback; the scene owns directory/file
+  selection and camera framing. Text editing retains its normal keys.
 - Camera framing changes animate quickly so users can preserve spatial context
   while moving between graph regions. Manual orbit, pan, or zoom cancels the
   in-flight camera transition.
 - Pressing `Tab` on a directory enters a reversible file focus view that hides
   the directory sphere, arranges direct file children on a camera-facing plane,
   rewrites connected edge geometry to the focused positions, and frames that
-  plane. Pressing `Tab` again restores the original scene view and edge
-  geometry. The focused file layout is selectable from graph settings and
+  plane and selects the first file. Pressing `Tab` again restores the original
+  scene view and edge geometry and selects the directory. The focused file layout is selectable from graph settings and
   defaults to the circular file view. DAG layered uses directed file relations
   for top-to-bottom dependency flow, flow layered biases high-output files
   upward and high-input files downward, force directed clusters related files,

@@ -100,8 +100,8 @@ export class SymbolSceneLayer {
   }
   selectHit(id:string):void {this.select(id);}
   selectedPosition():Vector3|null {return this.selectedId?this.position(this.selectedId):null;}
-  bounds(): {center:Vector3;radius:number}|null {
-    const points=[...this.nodes.values()].flatMap(entry=>{const file=this.fileObject(entry.fileId);return file?[entry.mesh.position,file.position]:[];});
+  bounds(fileId?:string): {center:Vector3;radius:number}|null {
+    const points=[...this.nodes.values()].filter(entry=>!fileId||entry.fileId===fileId).flatMap(entry=>{const file=this.fileObject(entry.fileId);return file?[entry.mesh.position,file.position]:[];});
     if(!points.length)return null;
     const center=points.reduce((sum,p)=>sum.add(p),new Vector3()).divideScalar(points.length);
     return {center,radius:Math.max(5,...points.map(p=>p.distanceTo(center)))+2};

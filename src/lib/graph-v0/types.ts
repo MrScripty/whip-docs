@@ -108,6 +108,8 @@ export type DirectoryGraphSceneOptions = {
   readonly labeledNodeIds?: readonly string[];
   readonly visibleEdgeIds?: ReadonlySet<string> | readonly string[];
   readonly onSelect?: (selection: DirectoryGraphSceneSelection) => void;
+  /** Return true when the workspace handled navigation (for example, symbol detail). */
+  readonly onNavigate?: (key: import('../intent/keyboardNavigation').GraphNavigationKey) => boolean;
 };
 
 export type DirectoryGraphSceneSelection = {

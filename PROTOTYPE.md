@@ -27,8 +27,16 @@ The entrypoint uses the new intent workspace shell around the original
 `DirectoryGraphScene`. Graph settings retain global/root/leaf edge shapes,
 focused file layouts and hierarchy/adjacency circular bundling. Shapes are
 layout settings, not encodings of relationship type. With the canvas focused,
-arrows navigate directories, Tab toggles directory focus, period centers the
-selection and R fits the graph. Shift+Tab leaves the canvas.
+arrows navigate directories. Enter opens the selected directory's files and selects
+its first file; arrows then cycle through those files (up/left backward, down/right
+forward). Enter on a file expands its symbols and selects the first one; arrows
+cycle through that file's symbols. Backspace collapses symbols and selects their
+file, then returns from file navigation to directory selection. At directory level,
+Backspace selects the parent. Files with no symbols stay selected and report why
+they cannot expand. Keyboard expansion uses the same bounds as the disclosures.
+Tab also toggles directory file focus, period centers the selection and R fits the
+graph. Shift+Tab leaves the canvas. These shortcuts apply only with canvas focus;
+text fields retain normal editing keys.
 
 The compact file disclosure toggles only that file. Ctrl-click or Ctrl+Enter/Space
 applies the target's new state across eligible files in the loaded repository,
