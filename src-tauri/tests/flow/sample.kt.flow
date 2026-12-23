@@ -15,5 +15,6 @@ call2 go store.save([$p], k[$a], [it $a])
 call3 go put([$i])
 call4 top helper([$x])
 write go @.n = [$a]
+write go $n = []
 read go $n
 read go it

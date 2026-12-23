@@ -212,16 +212,14 @@ impl<'s> Reader<'s> {
             arguments.push(Argument {
                 name: Some(self.text(name).trim_matches(['{', '}']).to_owned()),
                 sources: dedupe(sources),
-                text: snippet(written, self.source),
+                text: unbraced(snippet(written, self.source)),
             });
         }
         let Some(name) = child(tag, &["tag_name"]).map(|n| self.text(n)) else {
             return;
         };
         if name.starts_with(char::is_uppercase) {
-            let mut parts = name.split('.');
-            let mut callee = self.lookup(parts.next().unwrap_or(name));
-            callee.rest.extend(parts.map(str::to_owned));
+            let callee = self.dotted(name);
             self.push_call(tag, callee, true, arguments);
         }
     }
@@ -244,6 +242,14 @@ impl<'s> Reader<'s> {
             .unwrap_or_else(|| Path::of(Root::Name(name.to_owned())))
     }
 
+    /// The reference a dotted type name spells.
+    fn dotted(&self, name: &str) -> Path {
+        let mut parts = name.split('.');
+        let mut path = self.lookup(parts.next().unwrap_or(name));
+        path.rest.extend(parts.map(str::to_owned));
+        path
+    }
+
     /// Records that a local name stands for something other than a slot.
     pub(super) fn hide(&mut self, name: &str) {
         let path = Path::of(Root::Name(name.to_owned()));
@@ -264,6 +270,24 @@ impl<'s> Reader<'s> {
         let paths = self.visit_kind(node);
         self.depth -= 1;
         dedupe(paths)
+    }
+
+    /// Visits an initial value. Outside functions, what it does belongs to the name it
+    /// is given.
+    fn initial(&mut self, name: Option<Node<'_>>, value: Option<Node<'_>>) -> Vec<Path> {
+        let Some(value) = value else {
+            return Vec::new();
+        };
+        let owner = self.owner;
+        let container = value.kind().ends_with("_declaration") || value.kind() == "class";
+        if owner.is_none() && self.closures == 0 && !container {
+            self.owner = name
+                .and_then(|name| self.by_name.get(&(self.offset + name.start_byte())))
+                .copied();
+        }
+        let sources = self.visit(value);
+        self.owner = owner;
+        sources
     }
 
     fn visit_children(&mut self, node: Node<'_>) -> Vec<Path> {
@@ -353,16 +377,23 @@ impl<'s> Reader<'s> {
                 if self.import_binding(name, value) {
                     return Vec::new();
                 }
-                let sources = value.map(|v| self.visit(v)).unwrap_or_default();
+                let sources = self.initial(name, value);
                 let typed = field(node, &["type"])
                     .or_else(|| node.parent().and_then(|p| field(p, &["type"])));
                 self.bind(name, &sources, typed, value);
             }
             "init_declarator" => {
+                let name = field(node, &["declarator"]);
                 let value = field(node, &["value"]);
-                let sources = value.map(|v| self.visit(v)).unwrap_or_default();
+                let sources = self.initial(name, value);
                 let typed = node.parent().and_then(|p| field(p, &["type"]));
-                self.bind(field(node, &["declarator"]), &sources, typed, value);
+                self.bind(name, &sources, typed, value);
+            }
+            "const_item" | "static_item" => {
+                let name = field(node, &["name"]);
+                let value = field(node, &["value"]);
+                let sources = self.initial(name, value);
+                self.bind(name, &sources, field(node, &["type"]), value);
             }
             "declaration" if matches!(self.dialect, Dialect::C | Dialect::Cpp) => {
                 self.c_declaration(node);
@@ -385,7 +416,7 @@ impl<'s> Reader<'s> {
                         && !is_type(c.kind())
                         && c.start_byte() > target.map_or(0, |t| t.start_byte())
                 });
-                let sources = value.map(|v| self.visit(v)).unwrap_or_default();
+                let sources = self.initial(target, value);
                 let typed =
                     target.and_then(|t| children(t).into_iter().find(|c| is_type(c.kind())));
                 self.bind(target, &sources, typed, value);
@@ -907,7 +938,7 @@ impl<'s> Reader<'s> {
     fn member_declaration(&mut self, node: Node<'_>) {
         let name = field(node, &["name", "property", "left", "declarator"]);
         let value = field(node, &["value", "right", "default_value"]);
-        let sources = value.map(|v| self.visit(v)).unwrap_or_default();
+        let sources = self.initial(name, value);
         for part in children(node) {
             if matches!(
                 part.kind(),
@@ -955,7 +986,7 @@ impl<'s> Reader<'s> {
                         .map(|p| field(p, &["type"]).unwrap_or(p))
                         .collect();
                     let callee = type_name(typed, self.source)
-                        .map_or_else(|| Path::of(Root::This), |name| Path::of(Root::Name(name)));
+                        .map_or_else(|| Path::of(Root::This), |name| self.dotted(&name));
                     let call = self.record_call(node, callee, true, &arguments);
                     self.bind(Some(name), &[call], Some(typed), None);
                 }
@@ -984,7 +1015,7 @@ impl<'s> Reader<'s> {
         if self.import_binding(Some(name), value) {
             return;
         }
-        let sources = value.map(|v| self.visit(v)).unwrap_or_default();
+        let sources = self.initial(Some(name), value);
         self.bind(Some(name), &sources, typed, value);
     }
 
@@ -1048,7 +1079,7 @@ impl<'s> Reader<'s> {
         };
         let right = field(node, &["right", "value"])
             .or_else(|| parts.last().copied().filter(|r| r.id() != left.id()));
-        let sources = right.map(|r| self.visit(r)).unwrap_or_default();
+        let sources = self.initial(Some(left), right);
         let mut targets = vec![left];
         while let Some(target) = targets.pop() {
             if matches!(
@@ -1088,6 +1119,10 @@ impl<'s> Reader<'s> {
                 slot.sources.extend_from_slice(sources);
                 let kept = dedupe(std::mem::take(&mut slot.sources));
                 self.out.slots[*ix as usize].sources = kept;
+                // Changing a file's variable from inside a function is an effect.
+                if self.owner.is_some() && self.out.slots[*ix as usize].owner.is_none() {
+                    self.write(path, sources.to_vec(), value.unwrap_or(target), target);
+                }
             }
             _ => self.write(path, sources.to_vec(), value.unwrap_or(target), target),
         }
@@ -1370,7 +1405,7 @@ impl<'s> Reader<'s> {
             return result;
         }
         let callee = if constructs && !is_member(callee_node.kind()) {
-            type_name(callee_node, self.source).map(|name| self.lookup(&name))
+            type_name(callee_node, self.source).map(|name| self.dotted(&name))
         } else {
             self.path(callee_node)
         };
@@ -1383,7 +1418,47 @@ impl<'s> Reader<'s> {
                 .unwrap_or_else(|| Path::of(Root::Name(String::new())))
         });
         let arguments = argument_nodes(node, self.dialect);
-        vec![self.record_call(node, callee, constructs, &arguments)]
+        let passed = self.passed_on(&callee);
+        let result = self.record_call(node, callee, constructs, &arguments);
+        let Root::Call(ix) = result.root else {
+            return vec![result];
+        };
+        let call = &mut self.out.calls[ix as usize];
+        match passed {
+            Some(Passed::Receiver(receiver)) if call.arguments.is_empty() => {
+                call.passes = true;
+                vec![receiver]
+            }
+            Some(Passed::Argument) if call.arguments.len() == 1 => {
+                call.passes = true;
+                call.arguments[0].sources.clone()
+            }
+            _ => vec![result],
+        }
+    }
+
+    /// Wrappers that change how a Rust value is held, not what it is.
+    fn passed_on(&self, callee: &Path) -> Option<Passed> {
+        if self.dialect != Dialect::Rust {
+            return None;
+        }
+        match (&callee.root, &callee.rest[..]) {
+            (Root::Name(name), []) if matches!(name.as_str(), "Some" | "Ok" | "Err") => {
+                Some(Passed::Argument)
+            }
+            (Root::Name(name), [new])
+                if new == "new" && matches!(name.as_str(), "Box" | "Arc" | "Rc") =>
+            {
+                Some(Passed::Argument)
+            }
+            (_, [before @ .., last]) if RUST_PASSING.contains(&last.as_str()) => {
+                Some(Passed::Receiver(Path {
+                    root: callee.root.clone(),
+                    rest: before.to_vec(),
+                }))
+            }
+            _ => None,
+        }
     }
 
     fn record_call(
@@ -1422,6 +1497,7 @@ impl<'s> Reader<'s> {
             owner: self.owner,
             callee,
             constructs,
+            passes: false,
             arguments,
             line,
         });
@@ -1465,7 +1541,7 @@ impl<'s> Reader<'s> {
         let callee = named
             .and_then(|n| {
                 self.path(n)
-                    .or_else(|| type_name(n, self.source).map(|t| self.lookup(&t)))
+                    .or_else(|| type_name(n, self.source).map(|t| self.dotted(&t)))
             })
             .unwrap_or_else(|| Path::of(Root::This));
         let list = field(node, &["body"]).or_else(|| child(node, &["initializer_list"]));
@@ -1501,7 +1577,7 @@ impl<'s> Reader<'s> {
             arguments.push(Argument {
                 name: Some(self.text(*name).to_owned()),
                 sources: self.visit(*value),
-                text: snippet(*value, self.source),
+                text: unbraced(snippet(*value, self.source)),
             });
         }
         let component = field(node, &["name"]).filter(|name| {
@@ -1555,7 +1631,7 @@ impl<'s> Reader<'s> {
                     vec![Argument {
                         name: None,
                         sources,
-                        text: snippet(written, self.source),
+                        text: unbraced(snippet(written, self.source)),
                     }]
                 };
                 paths.push(self.push_call(token, path, false, arguments));
@@ -1565,6 +1641,43 @@ impl<'s> Reader<'s> {
             }
         }
         paths
+    }
+}
+
+enum Passed {
+    Receiver(Path),
+    Argument,
+}
+
+const RUST_PASSING: &[&str] = &[
+    "as_deref",
+    "as_mut",
+    "as_ref",
+    "as_slice",
+    "as_str",
+    "borrow",
+    "borrow_mut",
+    "clone",
+    "cloned",
+    "collect",
+    "copied",
+    "into",
+    "into_iter",
+    "iter",
+    "iter_mut",
+    "rev",
+    "to_owned",
+    "to_string",
+    "to_vec",
+    "unwrap",
+    "unwrap_or_default",
+];
+
+/// `{name}` in a template is the value `name`.
+fn unbraced(text: String) -> String {
+    match text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
+        Some(inner) => inner.trim().to_owned(),
+        None => text,
     }
 }
 

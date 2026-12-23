@@ -1,7 +1,7 @@
 import "crate::store" ["Store>Store"] alias=None *=false re=false
 import "crate::store" ["save>put"] alias=None *=false re=false
-fn go(x#0:, y#1:) -> None q=None returns [$a $v $b]
-let -/n : None = [] decl=n
+fn go(x#0:u32, y#1:str) -> Some("u32") q=None returns [$a $v $b]
+let -/n : Some("u32") = [] decl=n
 let go/a : None = [call0] decl=a
 let go/b : None = [call0] decl=b
 let go/z : Some("Store") = [call1] decl=z

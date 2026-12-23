@@ -83,6 +83,8 @@ pub struct Call {
     pub owner: Option<Ix>,
     pub callee: Path,
     pub constructs: bool,
+    /// Hands on the value it is given: `.clone()`, `Some(..)`.
+    pub passes: bool,
     pub arguments: Vec<Argument>,
     pub line: u32,
 }

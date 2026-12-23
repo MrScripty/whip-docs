@@ -249,13 +249,19 @@ pub fn parameter_list(node: Node<'_>) -> Option<Node<'_>> {
     None
 }
 
-/// The first simple type name written in a type: `Store` in `&mut Vec<Store>` is
-/// `Vec`; containers of one element are looked through where a grammar says so.
+/// The type a written type names, with its path joined by dots: `store.Store` for
+/// `&mut store::Store<T>`. Wrappers that behave like their content are looked through.
 pub fn type_name(node: Node<'_>, source: &str) -> Option<String> {
     let mut current = node;
     for _ in 0..12 {
         if matches!(current.kind(), "tuple_type" | "function_type") {
             return None;
+        }
+        if matches!(
+            current.kind(),
+            "primitive_type" | "predefined_type" | "builtin_type" | "sized_type_specifier"
+        ) {
+            return Some(text(current, source).to_owned());
         }
         if is_identifier(current.kind()) {
             let name = text(current, source);
@@ -265,8 +271,15 @@ pub fn type_name(node: Node<'_>, source: &str) -> Option<String> {
             current.kind(),
             "scoped_type_identifier" | "qualified_identifier" | "qualified_name" | "attribute"
         ) {
-            current = member_parts(current)?.1;
-            continue;
+            let parts: Vec<&str> = text(current, source)
+                .split('<')
+                .next()?
+                .split(['.', ':'])
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect();
+            let plain = |part: &&str| part.chars().all(|c| c.is_alphanumeric() || c == '_');
+            return (!parts.is_empty() && parts.iter().all(plain)).then(|| parts.join("."));
         }
         if matches!(current.kind(), "generic_type" | "generic_name") {
             let base = field(current, &["type", "name"])

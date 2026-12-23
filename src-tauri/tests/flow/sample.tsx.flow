@@ -10,7 +10,7 @@ let App/n : None = [call0] decl=n
 let App/setN : None = [call0] decl=setN
 let App/x : None = [] decl=x
 let App/i : None = [$items] decl=i
-let -/a : None = [] decl=a
+let -/a : Some("number") = [] decl=a
 call0 App useState([])
 call1 App $setN([$x])
 call2 App Panel(title[$title], count[$n], onPick[call1]) new

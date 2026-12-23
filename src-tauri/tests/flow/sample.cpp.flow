@@ -1,16 +1,16 @@
 import "store.h" [] alias=None *=true re=true
 base A < B
-fn A(x#0:) -> None q=None returns []
-fn go(x#0:, y#1:string) -> None q=None returns []
-fn go(x#0:, y#1:string) -> None q=Some("A") returns [$a]
-let -/m_n : None = [] decl=m_n
+fn A(x#0:int) -> None q=None returns []
+fn go(x#0:int, y#1:std.string) -> Some("int") q=None returns []
+fn go(x#0:int, y#1:std.string) -> Some("int") q=Some("A") returns [$a]
+let -/m_n : Some("int") = [] decl=m_n
 let go/a : None = [call0] decl=a
 let go/z : Some("Store") = [call1] decl=z
 let go/w : Some("Store") = [$a] decl=w
 let go/p : None = [call2] decl=p
-let go/q : None = [$z] decl=q
+let go/q : Some("int") = [$z] decl=q
 let go/i : None = [v] decl=-
-let go/v2 : Some("vector") = [call6] decl=v2
+let go/v2 : Some("std.vector") = [call6] decl=v2
 call0 go make([$x], [m_n])
 call1 go Store([$a]) new
 call2 go Store([$a]) new

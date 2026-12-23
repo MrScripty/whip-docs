@@ -1,9 +1,9 @@
 import "std" [] alias=Some("std") *=false re=false
 import "store.zig" [] alias=Some("store") *=false re=false
-fn go(self#0:A, x#1:) -> None q=None returns [$a $b]
-let -/n : None = [] decl=n
+fn go(self#0:A, x#1:u32) -> Some("u32") q=None returns [$a $b]
+let -/n : Some("u32") = [] decl=n
 let go/a : None = [call0] decl=a
-let go/b : None = [call1] decl=b
+let go/b : Some("u32") = [call1] decl=b
 let go/i : None = [$x] decl=-
 let go/s : None = [call4] decl=s
 let -/A : None = [] decl=A
