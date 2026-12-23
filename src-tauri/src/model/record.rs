@@ -61,6 +61,17 @@ pub struct TypeUse {
     pub name: String,
 }
 
+/// Why a file is shown without what is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Unread {
+    /// There are very many files. It is read when somebody comes near.
+    Later,
+    /// It is very large, or not text.
+    Never,
+}
+
 #[derive(Debug, Clone)]
 pub struct FileRecord {
     pub path: String,
@@ -69,6 +80,7 @@ pub struct FileRecord {
     pub lines: u32,
     /// Some of the file could not be read; what is shown is incomplete.
     pub partial: bool,
+    pub unread: Option<Unread>,
     pub symbols: Vec<Symbol>,
     /// The nearest recognisable part around each declaration.
     pub enclosing: Vec<Option<u32>>,
@@ -89,11 +101,28 @@ impl FileRecord {
             dialect,
             digest: analysis.identity.source_digest.clone(),
             lines: lines.count(),
+            unread: None,
             partial: analysis.identity.coverage != Coverage::SupportedSubset || flow.truncated,
             symbols,
             enclosing,
             type_uses,
             flow,
+        }
+    }
+
+    /// A file whose content is not known. `lines` only gives it a likely size.
+    pub fn unread(path: &str, dialect: Dialect, why: Unread, bytes: u64, stamp: &str) -> Self {
+        Self {
+            path: path.to_owned(),
+            dialect,
+            digest: format!("unread {bytes} {stamp}"),
+            lines: u32::try_from(bytes / 32).unwrap_or(u32::MAX).max(1),
+            partial: false,
+            unread: Some(why),
+            symbols: Vec::new(),
+            enclosing: Vec::new(),
+            type_uses: Vec::new(),
+            flow: FileFlow::default(),
         }
     }
 

@@ -59,16 +59,16 @@ test('so does everything around an open project', async () => {
 
 test('several parts can be chosen, and spoken about, without a pointer', async () => {
   const { page } = shown;
-  const row = (name: string) => page.getByRole('treeitem', { name: new RegExp(`^${name},`) });
+  const row = (name: string) => page.getByRole('tree', { name: 'Outline of the project' }).getByRole('treeitem', { name: new RegExp(`^${name},`) });
   await row('src').focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  const first = page.getByRole('treeitem', { selected: true });
+  const first = page.getByRole('tree', { name: 'Outline of the project' }).getByRole('treeitem', { selected: true });
   await first.waitFor();
   const [one, other] = (await first.getAttribute('aria-label'))?.startsWith('orders') ? ['orders.ts', 'prices.ts'] : ['prices.ts', 'orders.ts'];
   await row(other).focus();
   await page.keyboard.press('Control+Enter');
-  assert.equal(await page.getByRole('treeitem', { selected: true }).count(), 2);
+  assert.equal(await page.getByRole('tree', { name: 'Outline of the project' }).getByRole('treeitem', { selected: true }).count(), 2);
   await page.getByText(`About ${one}, ${other}`).waitFor();
   await page.getByLabel('What should change here, and why?').fill('Keep these two together.');
   assert.deepEqual(await problems(), []);

@@ -46,9 +46,11 @@ watches an agent change it, and later finds their own words attached to it.
 | Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. |
 
 `tests/browser/calm.test.ts` checks what a running program can show of these: nothing
-is drawn while nothing happens, a change elsewhere moves neither focus nor panel and
-opens no dialog, no request leaves the computer, and the outline and words still work
-when the model cannot be drawn. The rest are choices to judge by looking.
+is drawn while nothing happens; a change elsewhere warms the edge of the view, and moves
+neither focus nor panel, opens no dialog and says nothing in words; looking at a project
+writes nothing into it; a quote is kept to the letter, with nothing beside it that could
+be taken for a reason; no request leaves the computer; and the outline and words still
+work when the model cannot be drawn.
 
 ## Binding decisions
 
@@ -110,8 +112,10 @@ timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
 
 With 3,621 files and 104,000 parts, frames come every 17 ms (median and 95th
 percentile) while zooming in and out, in Chrome on an RTX 5090 laptop. Opening it took
-10 s. At the limit of 12,000 files (312,000 parts) the median stays at 17 ms, one
-pass had a 95th percentile of 83 ms, and opening took 38 s. The WebKitGTK window ran
+10 s. With the 12,000 files that are read at once (312,000 parts) the median stays at 17 ms, one
+pass had a 95th percentile of 83 ms, and opening took 38 s. A folder with 24,154
+source files is shown whole, half of them unread: it opened in 13 s and stayed at 17 ms
+per frame, and a file in it was read 2 s after it was chosen. The WebKitGTK window ran
 at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 
 ## Acceptance
@@ -121,18 +125,20 @@ at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 | A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`) |
 | A2 | An argument is followed across files to where it was formed | integration + user-workflow | `satisfied` (`tests/browser/explore.test.ts`) |
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
-| A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `satisfied` (3,621 and 12,000 files, measured above) |
+| A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `satisfied` (3,621, 12,000 and 24,154 files, measured above) |
 | A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
 | A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `satisfied` (`tests/browser/agents.test.ts`, `project::tests::agents`; real runs of Claude Code 2.1.357 from the panel and from a terminal, and of OpenCode 2.4.4 with a 4B model served by Pumas 0.9.0) |
 | A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `satisfied` (`words::tests`, `project::tests`, `tests/browser/words.test.ts`) |
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
-| A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `satisfied` on Linux (`tests/desktop/program.test.ts`, run against the program from the Debian package, with a stand-in for the agent) |
+| A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `satisfied` on Linux (`tests/desktop/program.test.ts`, run against the program from the Debian package, with a stand-in for the agent). On Windows the backend tests pass and the program starts, but nobody has used it there |
 | A11 | Kinds of connection are told apart by shape, in the model and in words | user-workflow, screenshots | `satisfied` (`tests/browser/calm.test.ts`, `src/scene/web.test.ts`, [picture](../../images/kinds-of-connection.png)) |
-| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`) |
+| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`), and heard with Orca 46.1 in the desktop program: the controls, search, timeline and every part the arrow keys reach |
 
-Not verified: use with a real screen reader, the packages for macOS, Windows and other
-Linux formats, and a full Codex run, because the account had reached its limit (its
-failure was read correctly).
+Codex was at its usage limit, so the real program (0.179.0) was run with a model on this
+computer instead. It worked from the panel, and its events are the ones in the tests.
+
+Known limit: WebKitGTK does not pass live messages on to Orca, so on Linux the start and
+end of an agent's work are shown and can be read, but are not spoken by themselves.
 
 Pumas 0.9.0 is not released, so it was built from its source at `5293ea56` and run
 with a library of its own. The agent found the model, changed the function it was

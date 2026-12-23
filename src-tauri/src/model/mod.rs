@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 pub use modules::Manifests;
-pub use record::{FileRecord, Kind, Symbol};
+pub use record::{FileRecord, Kind, Symbol, Unread};
 pub use trace::{Inside, Place, Step, StepKind, Trace, Way};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]

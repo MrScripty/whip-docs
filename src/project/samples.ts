@@ -7,7 +7,7 @@ import { Project } from './Project.ts';
 export function node(id: number, parent: number | null, kind: Node['kind'], key: string, lines = 10): Node {
   const [file = '', inner] = key.split('#');
   const name = (inner?.split('.') ?? file.split('/')).at(-1) ?? '';
-  return { id, key, parent, kind, role: null, name, line: id, endLine: id + lines, lines, language: null, partial: false, change: null };
+  return { id, key, parent, kind, role: null, name, line: id, endLine: id + lines, lines, language: null, partial: false, unread: null, change: null };
 }
 
 export function edge(from: number, to: number, kind: EdgeKind = 'call'): Edge {

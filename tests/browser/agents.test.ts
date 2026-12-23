@@ -59,7 +59,7 @@ test('an agent gets the words, is seen at work, and leaves what it changed besid
   await working().getByText('is changing').waitFor();
   // The new function is there before the agent has finished.
   await page.getByRole('button', { name: 'Outline' }).click();
-  await page.getByRole('treeitem', { name: /^orders.ts/ }).focus();
+  await page.getByRole('tree', { name: 'Outline of the project' }).getByRole('treeitem', { name: /^orders.ts/ }).focus();
   await page.keyboard.press('ArrowRight');
   await page.getByRole('treeitem', { name: /^thanks/ }).waitFor();
   await page.getByRole('button', { name: 'Outline' }).click();

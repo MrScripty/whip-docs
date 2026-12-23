@@ -45,3 +45,28 @@ export function whereabouts(node: Node): string {
   const outer = inner.includes('.') ? ` in ${inner.slice(0, inner.lastIndexOf('.'))}` : '';
   return file + outer;
 }
+
+/** What an agent wrote, without the marks of its markup and without pieces of code. */
+export function plain(text: string): string {
+  return text
+    .replace(/^```[^]*?(^```|$(?![^]))/gm, '')
+    .replace(/^#+ /gm, '')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/:?\s*$/, (end) => (end.startsWith(':') ? '.' : ''))
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+/** One sentence about a part, for those who hear where they are instead of seeing it. */
+export function reached(node: Node, about: { inside: string; used: number; relies: number; notes: number }): string {
+  const count = (many: number, one: string, more: string) => (many === 0 ? [] : [many === 1 ? one : `${many} ${more}`]);
+  const place = whereabouts(node);
+  return [
+    `${node.name}, ${roleOf(node)}${place ? ` in ${place}` : ''}`,
+    ...(node.change ? [node.change === 'added' ? 'new' : 'changed'] : []),
+    ...(about.inside ? [`has ${about.inside}`] : []),
+    ...count(about.used, 'used by 1 part', 'parts use it'),
+    ...count(about.relies, 'relies on 1 part', 'parts it relies on'),
+    ...count(about.notes, '1 note', 'notes'),
+  ].join(', ');
+}

@@ -60,6 +60,7 @@ export class Session {
   reading = $state.raw<{ done: number; total: number } | null>(null);
   reach = $state.raw<Reach | null>(null);
   truncated = $state(false);
+  private approached: string[] = [];
   /** Something went wrong and the person can do something about it. */
   trouble = $state<string | null>(null);
   busy = $state(false);
@@ -139,6 +140,7 @@ export class Session {
   }
 
   select(id: number | null): void {
+    if (id !== null) this.near(id);
     this.selected = id;
     this.also = [];
     this.quote = null;
@@ -253,6 +255,20 @@ export class Session {
     if (timeline) this.timeline = timeline;
     if (words) this.words = words;
     await this.recall();
+  }
+
+  /** Has a file read that was left for later. Those met at the same time go together. */
+  near(id: number): void {
+    const node = this.project?.nodes.get(id);
+    if (node?.unread !== 'later') return;
+    if (this.approached.length === 0) {
+      setTimeout(() => {
+        const keys = this.approached;
+        this.approached = [];
+        void this.quietly(() => this.link.ask({ do: 'near', keys }));
+      }, 120);
+    }
+    this.approached.push(node.key);
   }
 
   async inside(key: string): Promise<Trace | null> {

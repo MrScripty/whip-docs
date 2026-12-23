@@ -168,6 +168,8 @@ fn follow(run: &mut wire::Run, sign: Sign, root: &Path) {
         let real = || scan::relative(root, &path.canonicalize().ok()?);
         scan::relative(root, path).or_else(real)
     };
+    // An agent that goes on has got over what troubled it.
+    run.trouble = None;
     let (kind, key) = match sign {
         Sign::Reading(path) => (wire::Doing::Reading, path.as_deref().and_then(inside)),
         Sign::Changing(paths) => (

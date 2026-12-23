@@ -16,6 +16,6 @@ commit: string | null, nodes: Array<Node>, edges: Array<Edge>,
  */
 removed: Array<string>, reach: Reach, 
 /**
- * More source files exist than were read.
+ * More source files exist than are shown.
  */
 truncated: boolean, };

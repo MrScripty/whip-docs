@@ -75,9 +75,10 @@
   <header>
     <h2>{node.name}</h2>
     <p class="quiet about">
-      {#if inner}{roleOf(node)} with {inner}{:else}{roleOf(node)} of {lines(node.lines)}{/if}{#if node.change}<span class="changed">, {node.change === 'added' ? 'new' : 'changed'} {session.moment === null ? 'since the last commit' : 'in this commit'}</span>{/if}
+      {#if inner}{roleOf(node)} with {inner}{:else}{roleOf(node)}{node.unread ? '' : ` of ${lines(node.lines)}`}{/if}{#if node.change}<span class="changed">, {node.change === 'added' ? 'new' : 'changed'} {session.moment === null ? 'since the last commit' : 'in this commit'}</span>{/if}
     </p>
     {#if node.partial}<p class="quiet">Part of it could not be read, so something may be missing here.</p>{/if}
+    {#if node.unread}<p class="quiet">{node.unread === 'later' ? 'It is being read.' : 'It is very large or not text, so what is in it is not shown.'}</p>{/if}
   </header>
 
   <Say {session} />

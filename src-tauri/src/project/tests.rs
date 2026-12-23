@@ -38,12 +38,16 @@ impl Folder {
     }
 
     fn open(&self) -> (Project, Receiver<Event>) {
+        self.reading(MAX_READ)
+    }
+
+    fn reading(&self, most: usize) -> (Project, Receiver<Event>) {
         let (send, events) = channel();
         let send = Mutex::new(send);
         let listener: Listener = Arc::new(move |event| {
             let _ = send.lock().unwrap().send(event);
         });
-        (Project::open(&self.0, listener).unwrap(), events)
+        (Project::reading(most, &self.0, listener).unwrap(), events)
     }
 }
 
@@ -92,7 +96,10 @@ fn reads_what_belongs_to_the_project_and_nothing_else() {
     let (project, _events) = folder.open();
     let scene = project.scene();
     let keys: Vec<_> = scene.nodes.iter().map(|n| n.key.as_str()).collect();
-    assert_eq!(keys, ["", "src", "src/a.ts", "src/a.ts#a"]);
+    let expected = ["", "src", "src/a.ts", "src/a.ts#a", "src/binary.py"];
+    assert_eq!(keys, expected);
+    let closed = ("src/binary.py".to_owned(), Unread::Never);
+    assert_eq!(unread(&project), [closed]);
 }
 
 #[test]
@@ -476,4 +483,92 @@ echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Returns t
         project.close();
         assert!(!folder.0.join(terminal::INBOX).exists());
     }
+}
+
+fn unread(project: &Project) -> Vec<(String, Unread)> {
+    let nodes = project.scene().nodes;
+    let left = nodes.into_iter().filter_map(|n| Some((n.key, n.unread?)));
+    let mut left: Vec<_> = left.collect();
+    left.sort_by(|a, b| a.0.cmp(&b.0));
+    left
+}
+
+fn named(patch: &wire::Patch) -> Vec<&str> {
+    patch.nodes.iter().map(|node| node.key.as_str()).collect()
+}
+
+#[test]
+fn every_file_is_shown_and_the_rest_is_read_on_approach() {
+    let folder = Folder::new("many");
+    for name in ["a", "b", "c", "d"] {
+        folder.write(
+            &format!("{name}.ts"),
+            &format!("export function {name}() {{}}\n"),
+        );
+    }
+    folder.git(&["init", "-q", "-b", "main"]);
+    folder.git(&["add", "."]);
+    folder.git(&["commit", "-qm", "feat: four"]);
+    folder.write("d.ts", "export function d() { return 1; }\n");
+    let (project, events) = folder.reading(2);
+    // What somebody works on is read first.
+    let later = |name: &str| (format!("{name}.ts"), Unread::Later);
+    assert_eq!(unread(&project), [later("b"), later("c")]);
+
+    project.near(&["b.ts".to_owned(), "a.ts".to_owned(), "gone.ts".to_owned()]);
+    let patch = next_patch(&events);
+    assert_eq!(named(&patch), ["b.ts", "b.ts#b"]);
+    // It was opened, not changed.
+    assert!(patch.touched.is_empty());
+    assert!(patch.nodes.iter().all(|node| node.change.is_none()));
+    assert_eq!(unread(&project), [later("c")]);
+
+    folder.write("c.ts", "export function c() { return 2; }\n");
+    let patch = next_patch(&events);
+    assert_eq!(named(&patch), ["c.ts", "c.ts#c"]);
+    // Which part was edited cannot be known; that the file was, can.
+    assert_eq!(patch.touched.len(), 1);
+    assert_eq!(unread(&project), []);
+}
+
+#[test]
+fn the_past_of_files_left_for_later_shows_what_a_commit_changed() {
+    let folder = Folder::new("many-past");
+    folder.git(&["init", "-q", "-b", "main"]);
+    for name in ["a", "b", "c"] {
+        folder.write(
+            &format!("{name}.ts"),
+            &format!("export function {name}() {{}}\n"),
+        );
+    }
+    folder.git(&["add", "."]);
+    folder.git(&["commit", "-qm", "feat: three"]);
+    folder.write("c.ts", "export function c() { return 2; }\n");
+    folder.git(&["commit", "-qam", "fix: c"]);
+    folder.write("a.ts", "export function a() { return 1; }\n");
+    folder.git(&["commit", "-qam", "fix: a"]);
+    let (project, _events) = folder.reading(1);
+    let moments = project.timeline().unwrap().moments;
+    let patch = project.at(Some(&moments[1].commit)).unwrap();
+    let changed: Vec<_> = patch
+        .nodes
+        .iter()
+        .filter(|n| n.change == Some(Change::Modified))
+        .map(|n| n.key.as_str())
+        .collect();
+    assert_eq!(changed, ["c.ts", "c.ts#c"]);
+    let back = project.at(None).unwrap();
+    assert!(!back.nodes.is_empty());
+    assert_eq!(unread(&project).len(), 2);
+}
+
+#[test]
+fn a_very_large_file_is_shown_closed() {
+    let folder = Folder::new("large");
+    folder.write("a.ts", "export function a() {}\n");
+    folder.write("data.ts", &"// a long table\n".repeat(80_000));
+    let (project, _events) = folder.open();
+    assert_eq!(unread(&project), [("data.ts".to_owned(), Unread::Never)]);
+    assert!(project.source("data.ts").unwrap().truncated);
+    project.near(&["data.ts".to_owned()]);
 }

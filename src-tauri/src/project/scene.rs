@@ -47,6 +47,10 @@ pub fn compare<'a>(pairs: impl IntoIterator<Item = (&'a str, Version, Version)>)
             (Some(_), None) => changes.removed.push(path.to_owned()),
             (Some(before), Some(after)) if before.digest != after.digest => {
                 changes.now.insert(path.to_owned(), Change::Modified);
+                // Without its parts nothing more can be said.
+                if before.unread.is_some() || after.unread.is_some() {
+                    continue;
+                }
                 let old: HashMap<&str, u64> = before
                     .symbols
                     .iter()
@@ -121,6 +125,7 @@ impl Drawn {
                         lines: symbol.end_line.saturating_sub(symbol.line) + 1,
                         language: None,
                         partial: false,
+                        unread: None,
                         change: changes.now.get(&key).copied(),
                         key,
                     },
@@ -221,6 +226,7 @@ fn folder(id: u32, key: &str, parent: Option<u32>, name: &str) -> Node {
         lines: 0,
         language: None,
         partial: false,
+        unread: None,
         change: None,
     }
 }
@@ -259,6 +265,7 @@ fn file_node(id: u32, parent: u32, file: &Arc<FileRecord>, changes: &Changes) ->
         lines: file.lines,
         language: language.and_then(|l| l.as_str().map(str::to_owned)),
         partial: file.partial,
+        unread: file.unread,
         change: changes.now.get(&file.path).copied(),
     }
 }

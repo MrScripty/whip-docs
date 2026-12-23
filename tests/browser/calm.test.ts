@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { Folder, show, type Shown } from './bridge.ts';
@@ -100,7 +102,29 @@ test('a change elsewhere is shown, and takes no attention', async () => {
   assert.ok(drawn > 0);
   assert.equal(await focus(), before);
   assert.ok(await about('twice').isVisible());
+  // It is told at the edge of the view that it lies beyond, and in no words.
+  const edges = await page.locator('.beyond').evaluateAll((sides) => sides.map((side) => Number(side.style.opacity)));
+  assert.ok(edges.some((warmth) => warmth > 0), String(edges));
+  assert.equal((await page.getByRole('status').allInnerTexts()).join('').trim(), '');
   assert.equal(await page.locator('dialog, [role=dialog], [role=alertdialog], [role=alert], [aria-live=assertive], audio').count(), 0);
+});
+
+test('looking leaves nothing behind', async () => {
+  assert.deepEqual(readdirSync(folder.path).sort(), ['.git', 'src']);
+  const kept = await shown.page.evaluate(() => [Object.keys(localStorage), document.cookie]);
+  assert.deepEqual(kept, [['whip.last-project'], '']);
+});
+
+test('the reasons are in the words of a person, to the letter', async () => {
+  const words = '  because 2 < 3 — "and"\tit\'s   mine.\nTwo lines ';
+  await about('twice').getByLabel('What should change here, and why?').fill(words);
+  await about('twice').getByRole('button', { name: /^(Only save it|Save it)/ }).click();
+  await about('twice').getByText('Two lines').first().waitFor();
+  const [file = ''] = readdirSync(join(folder.path, '.whip/intent'));
+  const kept = JSON.parse(readFileSync(join(folder.path, '.whip/intent', file), 'utf8')) as Record<string, unknown>;
+  assert.equal(kept.text, words);
+  // Nothing else in it could be taken for a reason.
+  assert.deepEqual(Object.keys(kept).sort(), ['about', 'at', 'head', 'heard', 'kind', 'text', 'version']);
 });
 
 test('nothing leaves this computer', () => {
@@ -117,7 +141,7 @@ test('it still works when the model cannot be drawn', async () => {
   await page.goto(shown.page.url());
   // The backend still has the folder open, so the page arrives in it by itself.
   await page.getByRole('navigation', { name: 'Where you are' }).waitFor();
-  const tree = page.getByRole('tree');
+  const tree = page.getByRole('tree', { name: 'Outline of the project' });
   if (!(await tree.isVisible())) await page.getByRole('button', { name: 'Outline' }).click();
   await tree.getByRole('treeitem', { name: /^src,/ }).click();
   await tree.getByRole('treeitem', { name: /^counter.ts,/ }).click();
