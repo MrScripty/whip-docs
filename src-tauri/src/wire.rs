@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{EdgeKind, Kind, StepKind};
+use crate::words;
 
 /// A part of the project. The number is its identity for as long as the project is
 /// open; the key is its identity for good.
@@ -175,6 +176,93 @@ pub struct Source {
     pub truncated: bool,
 }
 
+/// One commit on the timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Moment {
+    pub commit: String,
+    /// Milliseconds since 1970.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: i64,
+    pub subject: String,
+    /// How many files it changed.
+    pub files: u32,
+}
+
+/// Commits, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Timeline {
+    pub moments: Vec<Moment>,
+    /// There are older ones.
+    pub truncated: bool,
+}
+
+/// Commits that changed one part, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Past {
+    pub changes: Vec<PastChange>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct PastChange {
+    pub commit: String,
+    pub change: Change,
+}
+
+/// Something a person said, exactly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Quote {
+    pub id: String,
+    /// Milliseconds since 1970.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: i64,
+    pub text: String,
+    pub heard: words::Heard,
+    pub about: Vec<About>,
+    pub outcomes: Vec<Outcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    /// The part as it was called then.
+    pub key: String,
+    pub name: String,
+    pub kind: Kind,
+    /// Where it is now: itself, moved, or the nearest thing that was around it.
+    pub now: String,
+}
+
+/// What an agent did after a quote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: i64,
+    pub agent: String,
+    pub status: words::Status,
+    pub changed: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Everything said about the project, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Words {
+    pub quotes: Vec<Quote>,
+    /// Records in the project that this version cannot read.
+    pub unread: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export))]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
@@ -196,6 +284,21 @@ pub enum Request {
     Source {
         key: String,
     },
+    Timeline {},
+    /// Shows the project at a commit, or as it is now.
+    At {
+        commit: Option<String>,
+    },
+    /// When a part changed.
+    Past {
+        key: String,
+    },
+    Words {},
+    /// Keeps what a person said about some parts.
+    Say {
+        about: Vec<String>,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -206,6 +309,11 @@ pub enum Reply {
     Scene(Box<Scene>),
     Trace(Trace),
     Source(Source),
+    Timeline(Timeline),
+    /// What turns the scene that was shown into the one asked for.
+    Moved(Patch),
+    Past(Past),
+    Words(Words),
 }
 
 /// Why a request was not done. `code` is stable; `message` is for people.
@@ -251,6 +359,9 @@ pub enum Event {
         total: u32,
     },
     Patch(Patch),
+    Words(Words),
+    /// The project is at another commit; the timeline has changed.
+    Committed,
     /// The project folder can no longer be watched; the scene may be out of date.
     Unwatched {
         message: String,

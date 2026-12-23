@@ -2,4 +2,4 @@
 import type { Place } from "./Place";
 import type { Way } from "./Way";
 
-export type Request = { "do": "current", } | { "do": "open", path: string, } | { "do": "close", } | { "do": "inside", key: string, } | { "do": "trace", place: Place, way: Way, } | { "do": "source", key: string, };
+export type Request = { "do": "current", } | { "do": "open", path: string, } | { "do": "close", } | { "do": "inside", key: string, } | { "do": "trace", place: Place, way: Way, } | { "do": "source", key: string, } | { "do": "timeline", } | { "do": "at", commit: string | null, } | { "do": "past", key: string, } | { "do": "words", } | { "do": "say", about: Array<string>, text: string, };

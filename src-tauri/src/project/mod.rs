@@ -17,10 +17,12 @@ use std::time::{Duration, Instant};
 use notify::{RecursiveMode, Watcher};
 
 use crate::git::Git;
+use crate::history::{History, MAX_COMMITS};
 use crate::model::{in_parallel, End, FileRecord, Manifests, Model};
 use crate::source::{read_bounded_source, ValidatedRepoPath};
 use crate::syntax::Dialect;
 use crate::wire::{self, Event, Refusal, RefusalCode, Scene};
+use crate::words::{self, Kept, Quote, Record, WordsError};
 use scene::{compare, Changes, Drawn, Numbers};
 
 /// Receives everything the project has to say. Called from its own thread.
@@ -43,12 +45,25 @@ struct State {
     /// Files as the last commit has them, for those that differ from it.
     committed: HashMap<String, Option<Arc<FileRecord>>>,
     head: Option<String>,
+    /// Set while an earlier moment is shown.
+    view: Option<View>,
+    kept: Kept,
+    told: wire::Words,
+}
+
+/// The project at a commit.
+struct View {
+    model: Arc<Model>,
+    drawn: Drawn,
+    /// Content of each file at that commit.
+    blobs: HashMap<String, String>,
 }
 
 struct Shared {
     root: ValidatedRepoPath,
     name: String,
     git: Option<Git>,
+    history: Mutex<Option<History>>,
     state: Mutex<State>,
     listener: Listener,
 }
@@ -73,8 +88,10 @@ impl Project {
             || "project".to_owned(),
             |n| n.to_string_lossy().into_owned(),
         );
+        let git = Git::open(root.as_path()).ok();
         let shared = Arc::new(Shared {
-            git: Git::open(root.as_path()).ok(),
+            history: Mutex::new(git.clone().map(History::new)),
+            git,
             state: Mutex::new(State {
                 files: Files::new(),
                 manifests: Manifests::default(),
@@ -84,6 +101,9 @@ impl Project {
                 truncated: false,
                 committed: HashMap::new(),
                 head: None,
+                view: None,
+                kept: Kept::default(),
+                told: wire::Words::default(),
             }),
             root,
             name,
@@ -113,7 +133,9 @@ impl Project {
     }
 
     pub fn scene(&self) -> Scene {
-        let state = self.shared.state();
+        let mut state = self.shared.state();
+        // Whoever asks for the scene starts at the present.
+        state.view = None;
         let root = self.root().to_string_lossy();
         state
             .drawn
@@ -121,13 +143,13 @@ impl Project {
     }
 
     pub fn inside(&self, key: &str) -> Result<wire::Trace, Refusal> {
-        let model = self.shared.state().model.clone();
+        let model = self.shared.shown();
         let end = model.end(key).ok_or_else(gone)?;
         Ok(told(&model, model.inside(end)))
     }
 
     pub fn trace(&self, place: &wire::Place, way: wire::Way) -> Result<wire::Trace, Refusal> {
-        let model = self.shared.state().model.clone();
+        let model = self.shared.shown();
         let place = place_in(&model, place).ok_or_else(gone)?;
         let way = match way {
             wire::Way::Origin => crate::model::Way::Origin,
@@ -138,7 +160,7 @@ impl Project {
     }
 
     pub fn source(&self, key: &str) -> Result<wire::Source, Refusal> {
-        let model = self.shared.state().model.clone();
+        let model = self.shared.shown();
         let (file, line, end_line) = match model.end(key).ok_or_else(gone)? {
             End::File(ix) => (ix, 1, model.files[ix as usize].lines),
             End::Symbol(at) => {
@@ -147,8 +169,7 @@ impl Project {
             }
         };
         let path = model.files[file as usize].path.clone();
-        let text = read_bounded_source(&self.shared.root, &path)
-            .map_err(|error| Refusal::new(RefusalCode::Gone, error))?;
+        let text = self.shared.text(&path)?;
         let wanted = (end_line + 1).saturating_sub(line) as usize;
         let lines: Vec<&str> = text
             .lines()
@@ -162,6 +183,84 @@ impl Project {
             truncated: wanted > MAX_SOURCE_LINES,
         })
     }
+}
+
+impl Project {
+    pub fn timeline(&self) -> Result<wire::Timeline, Refusal> {
+        let mut history = self.shared.history();
+        let Some(history) = history.as_mut() else {
+            return Ok(wire::Timeline {
+                moments: Vec::new(),
+                truncated: false,
+            });
+        };
+        let commits = history.commits().map_err(unavailable)?;
+        Ok(wire::Timeline {
+            truncated: commits.len() == MAX_COMMITS,
+            moments: commits
+                .iter()
+                .map(|commit| wire::Moment {
+                    commit: commit.id.clone(),
+                    at: commit.at,
+                    subject: commit.subject.clone(),
+                    files: commit.touches.len() as u32,
+                })
+                .collect(),
+        })
+    }
+
+    /// Shows the project at a commit, or the present, and says what differs from what
+    /// was shown before.
+    pub fn at(&self, commit: Option<&str>) -> Result<wire::Patch, Refusal> {
+        let view = match commit {
+            Some(commit) => Some(self.shared.view(commit)?),
+            None => None,
+        };
+        let mut state = self.shared.state();
+        let before = state.view.as_ref().map_or(&state.drawn, |v| &v.drawn);
+        let after = view.as_ref().map_or(&state.drawn, |v| &v.drawn);
+        let patch = before.patch(after, Vec::new()).unwrap_or_default();
+        state.view = view;
+        Ok(patch)
+    }
+
+    pub fn past(&self, key: &str) -> Result<wire::Past, Refusal> {
+        let folder = {
+            let state = self.shared.state();
+            let drawn = state.view.as_ref().map_or(&state.drawn, |v| &v.drawn);
+            let node = drawn.nodes.values().find(|node| node.key == key);
+            node.ok_or_else(gone)?.kind == crate::model::Kind::Directory
+        };
+        let dialect = self.shared.dialects();
+        let mut history = self.shared.history();
+        let Some(history) = history.as_mut() else {
+            return Ok(wire::Past {
+                changes: Vec::new(),
+                truncated: false,
+            });
+        };
+        let (changes, truncated) = history.past(key, folder, dialect).map_err(unavailable)?;
+        Ok(wire::Past {
+            changes: changes
+                .into_iter()
+                .map(|(commit, change)| wire::PastChange { commit, change })
+                .collect(),
+            truncated,
+        })
+    }
+
+    pub fn words(&self) -> wire::Words {
+        self.shared.state().told.clone()
+    }
+
+    /// Keeps what a person said, and returns the name of the record.
+    pub fn say(&self, about: &[String], text: &str) -> Result<String, Refusal> {
+        self.shared.say(about, text, words::Heard::Here)
+    }
+}
+
+fn unavailable(error: crate::git::GitError) -> Refusal {
+    Refusal::new(RefusalCode::Unavailable, error.to_string())
 }
 
 impl Drop for Project {
@@ -262,6 +361,215 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Taken before the state whenever both are needed.
+    fn history(&self) -> MutexGuard<'_, Option<History>> {
+        self.history.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The model of the moment that is shown.
+    fn shown(&self) -> Arc<Model> {
+        let state = self.state();
+        state
+            .view
+            .as_ref()
+            .map_or(&state.model, |view| &view.model)
+            .clone()
+    }
+
+    fn text(&self, path: &str) -> Result<String, Refusal> {
+        let blob = {
+            let state = self.state();
+            state
+                .view
+                .as_ref()
+                .map(|view| view.blobs.get(path).cloned())
+        };
+        match (blob, &self.git) {
+            (Some(blob), Some(git)) => {
+                let blob = blob.ok_or_else(gone)?;
+                let mut texts = git
+                    .blobs(std::slice::from_ref(&blob))
+                    .map_err(unavailable)?;
+                texts.remove(&blob).ok_or_else(gone)
+            }
+            _ => read_bounded_source(&self.root, path)
+                .map_err(|error| Refusal::new(RefusalCode::Gone, error)),
+        }
+    }
+
+    /// Builds the project as a commit has it, marked with what that commit changed.
+    fn view(&self, id: &str) -> Result<View, Refusal> {
+        let git = self.git.as_ref().ok_or_else(gone)?;
+        let dialect = self.dialects();
+        let mut history = self.history();
+        let history = history.as_mut().ok_or_else(gone)?;
+        let commit = history.commit(id).ok_or_else(gone)?.clone();
+        self.lend(git, history);
+        let tree: Vec<(String, String)> = git
+            .tree(id)
+            .map_err(unavailable)?
+            .into_iter()
+            .filter(|(path, _)| scan::reads(path))
+            .take(scan::MAX_FILES)
+            .collect();
+        let versions = history.versions(&tree, &dialect).map_err(unavailable)?;
+        let mut files: Vec<Arc<FileRecord>> = tree
+            .iter()
+            .filter_map(|entry| versions.get(entry).cloned())
+            .collect();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+
+        let touches: Vec<_> = commit
+            .touches
+            .iter()
+            .filter(|touch| scan::reads(&touch.path))
+            .collect();
+        // A renamed file is compared with itself under its earlier name.
+        let earlier: Vec<(String, String)> = touches
+            .iter()
+            .filter_map(|touch| Some((touch.path.clone(), touch.old.clone()?)))
+            .collect();
+        let earlier = history.versions(&earlier, &dialect).map_err(unavailable)?;
+        let changes = compare(touches.iter().filter_map(|touch| {
+            let version = |blob: &Option<String>, from: &'_ HashMap<_, _>| {
+                from.get(&(touch.path.clone(), blob.clone()?)).cloned()
+            };
+            let old: Option<Arc<FileRecord>> = version(&touch.old, &earlier);
+            let new: Option<Arc<FileRecord>> = version(&touch.new, &versions);
+            (old.is_some() || new.is_some()).then_some((touch.path.as_str(), old, new))
+        }));
+        let mut state = self.state();
+        let manifests = state.manifests.clone();
+        let model = Arc::new(Model::build(files, manifests));
+        let drawn = Drawn::new(&self.name, &model, &changes, &mut state.numbers);
+        Ok(View {
+            model,
+            drawn,
+            blobs: tree.into_iter().collect(),
+        })
+    }
+
+    /// Most files of the past are the files of the present; those are already read.
+    fn lend(&self, git: &Git, history: &mut History) {
+        let state = self.state();
+        let Some(tree) = state.head.as_deref().and_then(|head| git.tree(head).ok()) else {
+            return;
+        };
+        for (path, blob) in tree {
+            if let Some(record) = state.files.get(&path) {
+                if !state.committed.contains_key(&path) {
+                    history.remember(&blob, record.clone());
+                }
+            }
+        }
+    }
+
+    fn say(&self, about: &[String], text: &str, heard: words::Heard) -> Result<String, Refusal> {
+        let about: Vec<words::About> = {
+            let state = self.state();
+            let drawn = state.view.as_ref().map_or(&state.drawn, |v| &v.drawn);
+            let part = |key: &String| {
+                let node = drawn.nodes.values().find(|node| node.key == *key)?;
+                Some(words::About {
+                    key: node.key.clone(),
+                    name: node.name.clone(),
+                    kind: node.kind,
+                })
+            };
+            about
+                .iter()
+                .map(|key| part(key).ok_or_else(gone))
+                .collect::<Result<_, _>>()?
+        };
+        let head = self.git.as_ref().and_then(Git::head);
+        let refused = |error: WordsError| {
+            let code = match error {
+                WordsError::Unwritable(_) => RefusalCode::Failed,
+                _ => RefusalCode::Invalid,
+            };
+            Refusal::new(code, error.to_string())
+        };
+        let quote = Quote::new(text, about, head, heard).map_err(refused)?;
+        let id = words::keep(self.root.as_path(), &Record::Quote(quote)).map_err(refused)?;
+        self.recall_words();
+        Ok(id)
+    }
+
+    fn recall_words(&self) {
+        let kept = words::read(self.root.as_path());
+        self.state().kept = kept;
+        self.tell_words();
+    }
+
+    /// Words follow their parts: tells them again when either has changed.
+    fn tell_words(&self) {
+        let (kept, keys): (Kept, BTreeSet<String>) = {
+            let state = self.state();
+            if state.kept == Kept::default() && state.told == wire::Words::default() {
+                return;
+            }
+            let keys = state.drawn.nodes.values().map(|node| node.key.clone());
+            (state.kept.clone(), keys.collect())
+        };
+        let now = |key: &str, at: words::Moment| -> String {
+            if keys.contains(key) {
+                return key.to_owned();
+            }
+            let (path, part) = key.split_at(key.find('#').unwrap_or(key.len()));
+            let mut key = match self.history().as_mut() {
+                Some(history) => history.renamed(path, at.0) + part,
+                None => key.to_owned(),
+            };
+            while !keys.contains(&key) {
+                let hash = key.find('#').unwrap_or(0);
+                let cut = key.rfind('.').filter(|at| hash > 0 && *at > hash);
+                let cut = cut.or(key.find('#')).or(key.rfind('/'));
+                key.truncate(cut.unwrap_or(0));
+            }
+            key
+        };
+        let told = wire::Words {
+            quotes: kept
+                .quotes
+                .into_iter()
+                .map(|(id, quote)| wire::Quote {
+                    about: quote
+                        .about
+                        .into_iter()
+                        .map(|about| wire::About {
+                            now: now(&about.key, quote.at),
+                            key: about.key,
+                            name: about.name,
+                            kind: about.kind,
+                        })
+                        .collect(),
+                    outcomes: kept
+                        .outcomes
+                        .iter()
+                        .filter(|outcome| outcome.quote == id)
+                        .map(|outcome| wire::Outcome {
+                            at: outcome.at.0,
+                            agent: outcome.agent.clone(),
+                            status: outcome.status,
+                            changed: outcome.changed.clone(),
+                            removed: outcome.removed.clone(),
+                        })
+                        .collect(),
+                    id,
+                    at: quote.at.0,
+                    text: quote.text,
+                    heard: quote.heard,
+                })
+                .collect(),
+            unread: kept.unread,
+        };
+        let mut state = self.state();
+        if state.told != told {
+            state.told = told.clone();
+            (self.listener)(Event::Words(told));
+        }
+    }
+
     fn read(&self, path: &str, dialect: Dialect) -> Option<Arc<FileRecord>> {
         let text = read_bounded_source(&self.root, path).ok()?;
         Some(Arc::new(FileRecord::read(path, &text, dialect)))
@@ -297,6 +605,7 @@ impl Shared {
         }
         self.recall_commit();
         self.draw(&BTreeSet::new());
+        self.recall_words();
     }
 
     /// Reads the committed version of every file that differs from it.
@@ -353,14 +662,15 @@ impl Shared {
             numbers,
             drawn,
             committed,
+            view,
             ..
         } = &mut *state;
         let changes: Changes = compare(
             committed
                 .iter()
                 .map(|(path, old)| {
-                    let now = files.get(path).map(AsRef::as_ref);
-                    (path.as_str(), old.as_deref(), now)
+                    let now = files.get(path).cloned();
+                    (path.as_str(), old.clone(), now)
                 })
                 .filter(|(_, old, now)| old.is_some() || now.is_some()),
         );
@@ -370,7 +680,8 @@ impl Shared {
         let patch = drawn.patch(&next, touched);
         *drawn = next;
         // Sent while the state is held, so patches arrive in the order they apply.
-        if let Some(patch) = patch.filter(|_| !first) {
+        // Someone looking at the past gets it all at once on their return.
+        if let Some(patch) = patch.filter(|_| !first && view.is_none()) {
             (self.listener)(Event::Patch(patch));
         }
     }
@@ -439,6 +750,10 @@ impl Shared {
                 }
             }
         }
+        // After new folders are watched, so that no words fall between.
+        if paths.iter().any(|path| path.starts_with(".whip")) {
+            self.recall_words();
+        }
         let read = in_parallel(wanted.len(), |ix| self.read(&wanted[ix].0, wanted[ix].1));
         let mut edited = BTreeSet::new();
         for ((path, _), record) in wanted.iter().zip(read) {
@@ -452,13 +767,9 @@ impl Shared {
             }
             edited.insert(path.clone());
             edited.extend(
-                compare([(
-                    path.as_str(),
-                    before.map(AsRef::as_ref),
-                    Some(record.as_ref()),
-                )])
-                .now
-                .into_keys(),
+                compare([(path.as_str(), before.cloned(), Some(record.clone()))])
+                    .now
+                    .into_keys(),
             );
             files.insert(path.clone(), record);
         }
@@ -480,6 +791,10 @@ impl Shared {
         if !same || committed {
             self.recall_commit();
             self.draw(&edited);
+            self.tell_words();
+        }
+        if committed {
+            (self.listener)(Event::Committed);
         }
     }
 }

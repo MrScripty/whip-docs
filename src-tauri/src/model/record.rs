@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::flow::{self, FileFlow, Ix, Root, Slot, SlotKind};
 use crate::syntax::{self, Coverage, DeclarationKind, Dialect, FileAnalysis, RelationKind};
 
 /// What a part is. The interface gives each its own shape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {

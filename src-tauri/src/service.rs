@@ -2,14 +2,14 @@
 //! tests; both hand the same requests to the same place.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::project::{Listener, Project};
 use crate::wire::{Refusal, RefusalCode, Reply, Request};
 
 pub struct Service {
     listener: Listener,
-    project: Mutex<Option<Project>>,
+    project: Mutex<Option<Arc<Project>>>,
 }
 
 impl Service {
@@ -43,7 +43,7 @@ impl Service {
                 let mut open = self.project();
                 // The previous project must stop speaking before the next one starts.
                 *open = None;
-                let project = open.insert(Project::open(path, self.listener.clone())?);
+                let project = open.insert(Arc::new(Project::open(path, self.listener.clone())?));
                 Ok(Reply::Scene(Box::new(project.scene())))
             }
             Request::Close {} => {
@@ -53,6 +53,13 @@ impl Service {
             Request::Inside { key } => self.with(|p| p.inside(&key).map(Reply::Trace)),
             Request::Trace { place, way } => self.with(|p| p.trace(&place, way).map(Reply::Trace)),
             Request::Source { key } => self.with(|p| p.source(&key).map(Reply::Source)),
+            Request::Timeline {} => self.with(|p| p.timeline().map(Reply::Timeline)),
+            Request::At { commit } => self.with(|p| p.at(commit.as_deref()).map(Reply::Moved)),
+            Request::Past { key } => self.with(|p| p.past(&key).map(Reply::Past)),
+            Request::Words {} => self.with(|p| Ok(Reply::Words(p.words()))),
+            Request::Say { about, text } => {
+                self.with(|p| p.say(&about, &text).map(|_| Reply::Nothing))
+            }
         }
     }
 
@@ -61,7 +68,7 @@ impl Service {
         *self.project() = None;
     }
 
-    fn project(&self) -> MutexGuard<'_, Option<Project>> {
+    fn project(&self) -> MutexGuard<'_, Option<Arc<Project>>> {
         self.project.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -69,8 +76,10 @@ impl Service {
         &self,
         work: impl FnOnce(&Project) -> Result<Reply, Refusal>,
     ) -> Result<Reply, Refusal> {
-        match self.project().as_ref() {
-            Some(project) => work(project),
+        // Long work on one request must not hold up the others.
+        let project = self.project().clone();
+        match project {
+            Some(project) => work(&project),
             None => Err(Refusal::new(
                 RefusalCode::NothingOpen,
                 "Open a project first.",

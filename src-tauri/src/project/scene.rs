@@ -29,10 +29,10 @@ pub struct Changes {
     pub removed: Vec<String>,
 }
 
+type Version = Option<Arc<FileRecord>>;
+
 /// Compares files by the parts they contain. `None` stands for a missing file.
-pub fn compare<'a>(
-    pairs: impl IntoIterator<Item = (&'a str, Option<&'a FileRecord>, Option<&'a FileRecord>)>,
-) -> Changes {
+pub fn compare<'a>(pairs: impl IntoIterator<Item = (&'a str, Version, Version)>) -> Changes {
     let mut changes = Changes::default();
     for (path, before, after) in pairs {
         match (before, after) {
