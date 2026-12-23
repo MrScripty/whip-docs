@@ -14,4 +14,4 @@ Use `python3 scripts/verify-owned-grammars.py` from the repository root for offl
 verification, or add `--regenerate --cli /path/to/tree-sitter` with the pinned
 CLI 0.25.10 to compare fresh output in temporary directories. Generation uses
 `tree-sitter generate --abi 15`; Node is a generation-only tool. Qualification and
-remaining limits are in `verification/owned-grammars.md`.
+remaining limits are in `docs/design/grammar-qualification.md`.

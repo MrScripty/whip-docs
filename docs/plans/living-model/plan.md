@@ -93,22 +93,22 @@ watches an agent change it, and later finds their own words attached to it.
 | | Goal | State |
 | --- | --- | --- |
 | 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Complete` |
-| 2 | Site model: new scene and interface on the live model | `Active` |
-| 3 | Words and time: intent in the project, history, timeline | `Planned` |
+| 2 | Site model: new scene and interface on the live model | `Complete` |
+| 3 | Words and time: intent in the project, history, timeline | `Active` |
 | 4 | Agents: scoped prompts, live work, hooks, Pumas | `Planned` |
 | 5 | Finish: accessibility, scale, packaging, documentation | `Planned` |
 
-Next slice: milestone 2.
+Next slice: milestone 3.
 
 ## Acceptance
 
 | Id | Claim | Evidence | Status |
 | --- | --- | --- | --- |
 | A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`) |
-| A2 | An argument is followed across files to where it was formed | integration + user-workflow | `pending` |
-| A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `pending` |
+| A2 | An argument is followed across files to where it was formed | integration + user-workflow | `satisfied` (`tests/browser/explore.test.ts`) |
+| A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |
-| A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `pending` |
+| A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
 | A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `pending` |
 | A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `pending` |
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `pending` |

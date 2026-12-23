@@ -51,16 +51,7 @@ and descendants of damaged containers. Unresolved facts contain evidence ranges,
 not fabricated cross-file target IDs. Parser acceptance does not imply that a
 compiler would accept the program.
 
-The [bounded gap follow-up](grammar-gap-followup.md) records the initial gap audit.
-The later [official-source qualification](official-grammar-qualification.md)
-qualifies C++/C# candidates. The [owned implementation acceptance](owned-grammar-implementation.md)
-and [verification report](../../verification/owned-grammars.md) qualify the later
-Python/Kotlin/C patches and broader Svelte inventory.
-The [extractor correctness acceptance](extractor-correctness-followup.md) and
-[verification report](../../verification/extractor-correctness.md) record the
-later Kotlin/Zig ownership and C++/Odin callable fixes without grammar changes.
-
 The @6 privacy repair rejects comment-bearing or otherwise unsupported composite
 declaration names with `unsupported_declaration_name` and omits their descendants.
 Clean C#/C++ qualified namespaces, including C++ inline namespaces, retain exact
-name ranges. See [repair verification](../../verification/integration/namespace-label-repair.md).
+name ranges.
