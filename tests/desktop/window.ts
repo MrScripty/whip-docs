@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
+const WINDOWS = process.platform === 'win32';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 
 /** The real program in a real window, driven through WebDriver on a screen of its own. */
@@ -22,19 +23,25 @@ export class Window {
     const home = mkdtempSync(join(tmpdir(), 'whip-home-'));
     const running: ChildProcess[] = [];
     const display = `:${90 + (process.pid % 400)}`;
-    if (!process.env.WHIP_SHOW) running.push(spawn('Xvfb', [display, '-screen', '0', '1400x900x24', '-nolisten', 'tcp'], { stdio: 'ignore' }));
+    const hidden = !WINDOWS && !process.env.WHIP_SHOW;
+    if (hidden) running.push(spawn('Xvfb', [display, '-screen', '0', '1400x900x24', '-nolisten', 'tcp'], { stdio: 'ignore' }));
     const [port, native] = [await free(), await free()];
     const env = {
       ...process.env,
-      ...(process.env.WHIP_SHOW ? {} : { DISPLAY: display, WAYLAND_DISPLAY: '', GDK_BACKEND: 'x11' }),
+      ...(hidden ? { DISPLAY: display, WAYLAND_DISPLAY: '', GDK_BACKEND: 'x11' } : {}),
       // Settings of the person who runs this stay out of it.
       XDG_DATA_HOME: home,
       XDG_CACHE_HOME: home,
-      PATH: [programs, process.env.PATH].filter(Boolean).join(':'),
+      WEBVIEW2_USER_DATA_FOLDER: home,
     };
-    running.push(spawn('tauri-driver', ['--port', String(port), '--native-port', String(native)], { env, stdio: 'ignore', detached: true }));
+    // Windows names it `Path`, and would keep both.
+    const path = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+    Object.assign(env, { [path]: [programs, process.env.PATH].filter(Boolean).join(delimiter) });
+    // Windows drives its web view with the driver of the Edge browser.
+    const edge = WINDOWS ? ['--native-driver', join(process.env.EDGEWEBDRIVER ?? '', 'msedgedriver.exe')] : [];
+    running.push(spawn('tauri-driver', ['--port', String(port), '--native-port', String(native), ...edge], { env, stdio: 'ignore', detached: !WINDOWS }));
     const driver = `http://127.0.0.1:${port}`;
-    const application = process.env.WHIP_APP ?? join(process.cwd(), 'target/release/whip-docs');
+    const application = process.env.WHIP_APP ?? join(process.cwd(), `target/release/whip-docs${WINDOWS ? '.exe' : ''}`);
     const capabilities = { alwaysMatch: { 'tauri:options': { application } } };
     let session = '';
     const window = () => new Window(session, running, home);
@@ -92,11 +99,12 @@ export class Window {
     if (this.session) await send(this.session, 'DELETE').catch(() => {});
     for (const child of this.running.reverse()) {
       // The driver has the native driver as its child.
-      if (child.spawnargs[0] === 'tauri-driver' && child.pid) process.kill(-child.pid);
+      if (WINDOWS) execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
+      else if (child.spawnargs[0] === 'tauri-driver' && child.pid) process.kill(-child.pid);
       else child.kill();
     }
     await sleep(300);
-    rmSync(this.home, { recursive: true, force: true });
+    rmSync(this.home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 }
 

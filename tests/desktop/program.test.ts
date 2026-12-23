@@ -17,13 +17,22 @@ before(async () => {
   folder.commit('feat: prices');
   folder.write({ 'src/orders.ts': "import { priceOf } from './prices.ts';\nexport function totalOf(sku: string): number {\n  return priceOf(sku) * 2;\n}\n" });
   folder.commit('feat: orders');
+  // Node runs it, so that it is the same agent on every system.
   programs.write({
-    claude: `#!/bin/sh
-cat > /dev/null
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"'"$PWD"'/src/orders.ts"}}]}}'
-echo 'export function thanks(): string { return "Thank you"; }' >> src/orders.ts
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Buyers are thanked now."}]}}'
+    'agent.mjs': `
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+const say = (content) => console.log(JSON.stringify({ type: 'assistant', message: { content: [content] } }));
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const path = join(process.cwd(), 'src', 'orders.ts');
+  say({ type: 'tool_use', name: 'Edit', input: { file_path: path } });
+  appendFileSync(path, 'export function thanks(): string { return "Thank you"; }\\n');
+  say({ type: 'text', text: 'Buyers are thanked now.' });
+});
 `,
+    claude: `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/agent.mjs"\n`,
+    'claude.cmd': `@"${process.execPath}" "%~dp0agent.mjs"\r\n`,
   });
   chmodSync(join(programs.path, 'claude'), 0o755);
   window = await Window.open(folder.path, programs.path);
