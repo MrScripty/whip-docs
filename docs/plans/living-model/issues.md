@@ -20,3 +20,5 @@
 | 16 | important | Turning off following of a terminal right after turning it on could show it as on again for a moment | fixed: the last wish is what is shown, and wishes are carried out in order |
 | 17 | important | Rust files were not connected to each other when no `Cargo.toml` was in the opened folder | fixed: such a crate begins where its `lib.rs` or `main.rs` is |
 | 18 | important | A followed value was told wrongly: `const item = kind` as "kept as kind", and a call without the name of what was called | fixed: "kept as item = kind", "made by totalOf(...)" |
+| 19 | important | In crowded folders, parts could stand on top of each other: thousands in a project of 8,897 files | fixed: arranging ends when nothing overlaps, not after a fixed number of rounds |
+| 20 | important | In a large project an edit appeared after two seconds, because Git was asked about every file | fixed: only edited paths are asked about while the last commit stays the same |
