@@ -1,11 +1,12 @@
 //! Reads history through the user's own `git`. Never writes.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::process::Command;
 use std::time::Duration;
+
+use crate::process::{self, ProcessError};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_OUTPUT: u64 = 256 << 20;
@@ -175,51 +176,17 @@ impl Git {
 
     /// Runs one read-only command with bounded time and output.
     pub fn run(&self, arguments: &[&str], input: Option<String>) -> Result<Vec<u8>, GitError> {
-        let unavailable = |error: std::io::Error| GitError::Unavailable(error.to_string());
-        let mut child = Command::new("git")
+        let mut command = Command::new("git");
+        command
             .args(["-c", "core.quotepath=off", "--no-optional-locks"])
             .args(arguments)
             .current_dir(&self.root)
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(unavailable)?;
-        let writer = input.zip(child.stdin.take()).map(|(input, mut pipe)| {
-            // Written beside the reader so that neither side waits for the other.
-            std::thread::spawn(move || pipe.write_all(input.as_bytes()))
-        });
-        let stdout = child.stdout.take().expect("stdout is piped");
-        let (done, finished) = mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            let mut output = Vec::new();
-            let result = stdout.take(MAX_OUTPUT).read_to_end(&mut output);
-            let _ = done.send(());
-            result.map(|_| output)
-        });
-        if finished.recv_timeout(TIMEOUT).is_err() {
-            stop(&mut child);
-            return Err(GitError::Unavailable("git took too long".to_owned()));
-        }
-        let output = reader
-            .join()
-            .map_err(|_| GitError::Unavailable("git output was lost".to_owned()))?
-            .map_err(unavailable)?;
-        if let Some(writer) = writer {
-            let _ = writer.join();
-        }
-        let status = child.wait().map_err(unavailable)?;
-        if status.success() {
-            Ok(output)
-        } else {
-            Err(GitError::NoHistory)
-        }
+            .env("LC_ALL", "C");
+        process::answer(&mut command, input, TIMEOUT, MAX_OUTPUT).map_err(|error| match error {
+            ProcessError::Refused => GitError::NoHistory,
+            other => GitError::Unavailable(other.to_string()),
+        })
     }
 }
 
@@ -258,9 +225,4 @@ fn commit(text: &[u8]) -> Option<Commit> {
         subject,
         touches,
     })
-}
-
-fn stop(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
 }

@@ -2,6 +2,7 @@
 
 mod scan;
 mod scene;
+mod work;
 
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use notify::{RecursiveMode, Watcher};
 
+use crate::agent::{terminal, Run};
 use crate::git::Git;
 use crate::history::{History, MAX_COMMITS};
 use crate::model::{in_parallel, End, FileRecord, Manifests, Model};
@@ -24,6 +26,7 @@ use crate::syntax::Dialect;
 use crate::wire::{self, Event, Refusal, RefusalCode, Scene};
 use crate::words::{self, Kept, Quote, Record, WordsError};
 use scene::{compare, Changes, Drawn, Numbers};
+use work::Session;
 
 /// Receives everything the project has to say. Called from its own thread.
 pub type Listener = Arc<dyn Fn(Event) + Send + Sync>;
@@ -49,6 +52,10 @@ struct State {
     view: Option<View>,
     kept: Kept,
     told: wire::Words,
+    /// The agent that was started here, while it works.
+    run: Option<wire::Run>,
+    /// Turns under way in terminals, by session.
+    sessions: BTreeMap<String, Session>,
 }
 
 /// The project at a commit.
@@ -71,13 +78,16 @@ struct Shared {
 enum Signal {
     Changed(BTreeSet<String>),
     Lost(String),
+    /// Read everything again, then answer.
+    Settle(mpsc::Sender<()>),
     Stop,
 }
 
 pub struct Project {
     shared: Arc<Shared>,
     signals: mpsc::Sender<Signal>,
-    worker: Option<JoinHandle<()>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    run: Mutex<Option<Run>>,
 }
 
 impl Project {
@@ -104,6 +114,8 @@ impl Project {
                 view: None,
                 kept: Kept::default(),
                 told: wire::Words::default(),
+                run: None,
+                sessions: BTreeMap::new(),
             }),
             root,
             name,
@@ -124,7 +136,8 @@ impl Project {
         Ok(Self {
             shared,
             signals,
-            worker: Some(worker),
+            worker: Mutex::new(Some(worker)),
+            run: Mutex::new(None),
         })
     }
 
@@ -257,6 +270,25 @@ impl Project {
     pub fn say(&self, about: &[String], text: &str) -> Result<String, Refusal> {
         self.shared.say(about, text, words::Heard::Here)
     }
+
+    fn run(&self) -> MutexGuard<'_, Option<Run>> {
+        self.run.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends the agent first, because its end is still written down. Nothing reads or
+    /// writes the project afterwards.
+    pub fn close(&self) {
+        self.stop();
+        let _ = self.signals.send(Signal::Stop);
+        let worker = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
+    }
 }
 
 fn unavailable(error: crate::git::GitError) -> Refusal {
@@ -264,12 +296,8 @@ fn unavailable(error: crate::git::GitError) -> Refusal {
 }
 
 impl Drop for Project {
-    /// Closing waits for the worker, so nothing reads the project afterwards.
     fn drop(&mut self) {
-        let _ = self.signals.send(Signal::Stop);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.close();
     }
 }
 
@@ -687,37 +715,85 @@ impl Shared {
     }
 
     fn keep_in_step(self: Arc<Self>, inbox: &mpsc::Receiver<Signal>, mut watch: Watch) {
-        while let Ok(signal) = inbox.recv() {
+        let listening = || terminal::installed(self.root.as_path());
+        if listening() {
+            let _ = terminal::listen(self.root.as_path());
+            self.settle(&mut watch);
+        }
+        'open: loop {
+            let signal = match inbox.recv_timeout(terminal::RENEW) {
+                Ok(signal) => signal,
+                Err(RecvTimeoutError::Timeout) => {
+                    if listening() {
+                        let _ = terminal::listen(self.root.as_path());
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => Signal::Stop,
+            };
+            let mut answers = Vec::new();
             let mut paths = match signal {
                 Signal::Changed(paths) => paths,
+                Signal::Settle(answer) => {
+                    self.settle(&mut watch);
+                    let _ = answer.send(());
+                    continue;
+                }
                 Signal::Lost(message) => {
                     (self.listener)(Event::Unwatched { message });
                     continue;
                 }
-                Signal::Stop => return,
+                Signal::Stop => break,
             };
             let started = Instant::now();
             while started.elapsed() < LONGEST_WAIT {
                 match inbox.recv_timeout(SETTLE) {
                     Ok(Signal::Changed(more)) => paths.extend(more),
                     Ok(Signal::Lost(_)) => {}
-                    Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                    Ok(Signal::Settle(answer)) => {
+                        answers.push(answer);
+                        break;
+                    }
+                    Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => break 'open,
                     Err(RecvTimeoutError::Timeout) => break,
                 }
             }
-            self.update(&paths, &mut watch);
+            let heard = paths.iter().any(|path| path.starts_with(terminal::INBOX));
+            // A turn is judged by what is on the disk, which the watcher may not have told yet.
+            if answers.is_empty() && !heard {
+                self.update(&paths, &mut watch, false);
+            } else {
+                self.settle(&mut watch);
+            }
+            if heard {
+                self.hear();
+            }
+            for answer in answers {
+                let _ = answer.send(());
+            }
+        }
+        if listening() {
+            terminal::leave(self.root.as_path());
         }
     }
 
-    fn update(&self, paths: &BTreeSet<String>, watch: &mut Watch) {
+    fn settle(&self, watch: &mut Watch) {
+        let all = self.state().files.keys().cloned().collect();
+        self.update(&all, watch, true);
+    }
+
+    /// Reads the given files again, and looks for new ones when there is reason to.
+    fn update(&self, paths: &BTreeSet<String>, watch: &mut Watch, look: bool) {
         let committed = paths.contains(HEAD_MOVED);
         let known = |path: &String| self.state().files.contains_key(path);
         // Anything that can change which files belong needs a fresh look at the folder.
-        let rescan = paths.iter().any(|path| {
-            scan::is_manifest(path)
-                || !known(path) && (scan::reads(path) || self.root.as_path().join(path).is_dir())
-                || watch.folders.contains(path)
-        });
+        let rescan = look
+            || paths.iter().any(|path| {
+                scan::is_manifest(path)
+                    || !known(path)
+                        && (scan::reads(path) || self.root.as_path().join(path).is_dir())
+                    || watch.folders.contains(path)
+            });
         let (mut files, mut manifests, mut truncated) = {
             let state = self.state();
             (
@@ -751,7 +827,12 @@ impl Shared {
             }
         }
         // After new folders are watched, so that no words fall between.
-        if paths.iter().any(|path| path.starts_with(".whip")) {
+        let live = |path: &str| path.starts_with(terminal::INBOX);
+        if look
+            || paths
+                .iter()
+                .any(|path| path.starts_with(".whip") && !live(path))
+        {
             self.recall_words();
         }
         let read = in_parallel(wanted.len(), |ix| self.read(&wanted[ix].0, wanted[ix].1));

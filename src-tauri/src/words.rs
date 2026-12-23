@@ -213,7 +213,7 @@ pub struct Kept {
 
 pub fn read(root: &Path) -> Kept {
     let mut kept = Kept::default();
-    let Ok(folder) = folder(root) else {
+    let Ok(folder) = folder(root, FOLDER) else {
         return kept;
     };
     let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
@@ -246,7 +246,7 @@ pub fn read(root: &Path) -> Kept {
 /// Adds one record and returns its name. Never replaces anything.
 pub fn keep(root: &Path, record: &Record) -> Result<String, WordsError> {
     let failed = |error: std::io::Error| WordsError::Unwritable(error.to_string());
-    let folder = folder(root).map_err(failed)?;
+    let folder = folder(root, FOLDER).map_err(failed)?;
     std::fs::create_dir_all(&folder).map_err(failed)?;
     let at = match record {
         Record::Quote(quote) => quote.at,
@@ -278,10 +278,10 @@ pub fn keep(root: &Path, record: &Record) -> Result<String, WordsError> {
     }
 }
 
-/// The folder inside this project. A link that leads elsewhere is refused.
-pub fn folder(root: &Path) -> std::io::Result<PathBuf> {
+/// A folder inside this project. A link that leads elsewhere is refused.
+pub fn folder(root: &Path, place: &str) -> std::io::Result<PathBuf> {
     let mut path = root.to_owned();
-    for part in FOLDER.split('/') {
+    for part in place.split('/') {
         path.push(part);
         if path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
             return Err(std::io::Error::other(format!(
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn a_record_that_is_not_understood_is_named_and_left_alone() {
         let root = root("unread");
-        let folder = folder(&root).unwrap();
+        let folder = folder(&root, FOLDER).unwrap();
         std::fs::create_dir_all(&folder).unwrap();
         let newer = r#"{"kind":"quote","version":2,"at":"2026-01-02T03:04:05.006Z","text":"x","about":[],"heard":"here"}"#;
         std::fs::write(folder.join("newer.json"), newer).unwrap();

@@ -263,6 +263,60 @@ pub struct Words {
     pub unread: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+}
+
+/// Who can be asked to change something.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Agents {
+    pub agents: Vec<Agent>,
+    /// Why others are not available, in sentences.
+    pub notes: Vec<String>,
+    /// Claude Code in a terminal is followed.
+    pub terminal: bool,
+}
+
+/// An agent at work, whole each time it is told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Run {
+    pub id: String,
+    pub agent: String,
+    /// The words it works on, once they are kept.
+    pub quote: Option<String>,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub at: i64,
+    /// Set when it has ended.
+    pub status: Option<words::Status>,
+    pub doing: Option<Activity>,
+    /// The last thing the agent said.
+    pub said: Option<String>,
+    pub trouble: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+pub struct Activity {
+    pub kind: Doing,
+    /// Where, when the agent said so.
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Reading,
+    Changing,
+    /// Using some other tool, such as a test.
+    Running,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(test, derive(TS), ts(export))]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
@@ -299,6 +353,21 @@ pub enum Request {
         about: Vec<String>,
         text: String,
     },
+    Agents {},
+    /// Keeps what a person said and hands it to an agent.
+    Ask {
+        about: Vec<String>,
+        text: String,
+        agent: String,
+    },
+    /// Ends the agent that was asked last.
+    Stop {},
+    /// Agents that are working now.
+    Runs {},
+    /// Follows Claude Code in a terminal, or stops doing so.
+    Listen {
+        on: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -314,6 +383,8 @@ pub enum Reply {
     Moved(Patch),
     Past(Past),
     Words(Words),
+    Agents(Agents),
+    Runs(Vec<Run>),
 }
 
 /// Why a request was not done. `code` is stable; `message` is for people.
@@ -360,6 +431,7 @@ pub enum Event {
     },
     Patch(Patch),
     Words(Words),
+    Run(Run),
     /// The project is at another commit; the timeline has changed.
     Committed,
     /// The project folder can no longer be watched; the scene may be out of date.
