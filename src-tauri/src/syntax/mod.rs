@@ -6,6 +6,7 @@ mod model;
 mod repository;
 mod template;
 pub use extract::analyze_file;
+pub(crate) use extract::parse_bounded;
 pub use model::*;
 pub use repository::{analyze_repository, AnalysisOptions};
 

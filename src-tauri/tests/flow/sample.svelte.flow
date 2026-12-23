@@ -1,0 +1,14 @@
+import "./Child.svelte" ["default>Child"] alias=None *=false re=false
+fn go(x#0:) -> None q=None returns []
+let -/n : None = [call1 call2] decl=n
+call0 - $props()
+call1 - $state([])
+call2 go make([$x])
+call3 go $onsave([$n])
+call4 - go([$value])
+call5 - Child(v[$n], onclick[call4]) new
+call6 - fmt([item])
+call7 - Child(value[$value], title[$n]) new
+call8 - go([])
+read go $n
+read - item

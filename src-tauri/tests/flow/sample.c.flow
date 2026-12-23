@@ -1,0 +1,15 @@
+import "store.h" [] alias=None *=true re=true
+import "stdio.h" [] alias=None *=true re=true
+fn go(s#0:A, x#1:, y#2:) -> None q=None returns [$a $b]
+let -/n : None = [] decl=n
+let go/a : None = [call0] decl=a
+let go/b : None = [call1] decl=b
+let go/z : Some("Store") = [] decl=z
+let go/i : None = [] decl=i
+call0 go make([$x], [$s.n])
+call1 go other([$a])
+call2 go save([$z], [$y])
+call3 go put([$i])
+write go $s.n = [$b]
+write go $s.n = []
+read go $s.n

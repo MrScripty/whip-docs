@@ -1,0 +1,15 @@
+import "a.store" [] alias=Some("store") *=false re=false
+fn go(x#0:, y#1:) -> None q=Some("M") returns [$a $b]
+fn f(z#0:) -> None q=None returns [$z]
+let go/a : None = [call0] decl=a
+let go/b : None = [call0] decl=b
+let go/q : None = [store] decl=q
+let go/i : None = [call3] decl=-
+let go/v : None = [call3] decl=-
+call0 go make([$x], [$y])
+call1 go store.save([$a], [])
+call2 go obj.meth([$x])
+call3 go ipairs([$x])
+call4 go put([$i])
+write go self.n = [$b]
+write go g = [$a]

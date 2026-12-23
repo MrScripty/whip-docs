@@ -1,0 +1,19 @@
+import "crate::store" ["Store>Store"] alias=None *=false re=false
+import "crate::store" ["save>put"] alias=None *=false re=false
+fn go(x#0:, y#1:) -> None q=None returns [$a $v $b]
+let -/n : None = [] decl=n
+let go/a : None = [call0] decl=a
+let go/b : None = [call0] decl=b
+let go/z : Some("Store") = [call1] decl=z
+let go/q : None = [$z] decl=-
+let go/s : None = [call3] decl=s
+let go/i : None = [$x] decl=-
+let go/v : None = [$x] decl=-
+call0 go make([$x], [@.n])
+call1 go Store.new([$a])
+call2 go $z.save([$y], [$a], [$q $b])
+call3 go S(f[$x], a[$a]) new
+call4 go put([$i])
+write go @.n = [$b]
+write go @.n = []
+read go @.n

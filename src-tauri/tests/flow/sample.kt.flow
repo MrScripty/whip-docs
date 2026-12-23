@@ -1,0 +1,19 @@
+import "a.store" ["Store>Store"] alias=None *=false re=false
+import "a.c" ["save>put"] alias=None *=false re=false
+base A < B
+base A < C
+fn go(p#0:Int, q#1:String) -> Some("Int") q=None returns [$a $c]
+fn top(x#0:Int) -> None q=None returns [call4]
+let -/n : None = [] decl=n
+let go/a : None = [call0] decl=a
+let go/c : None = [call1] decl=-
+let go/d : None = [call1] decl=-
+let go/i : None = [$p] decl=i
+call0 go make([$p], [$n])
+call1 go pair([$a])
+call2 go store.save([$p], k[$a], [it $a])
+call3 go put([$i])
+call4 top helper([$x])
+write go @.n = [$a]
+read go $n
+read go it

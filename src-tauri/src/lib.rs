@@ -2,6 +2,7 @@
 pub mod analyzer;
 pub mod commands;
 pub mod config;
+pub mod flow;
 pub mod graph;
 pub mod intent;
 pub mod source;

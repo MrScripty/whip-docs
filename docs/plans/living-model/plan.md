@@ -1,0 +1,121 @@
+# Living model
+
+- Status: `Active`
+- Composed-design review: `applicable` (below)
+- Issues: [issues.md](issues.md)
+
+## Objective
+
+Whip Docs shows how a codebase is built and why, as one place you can look at
+instead of reading it line by line. A person opens a project, sees all of it,
+zooms from folders to files to classes to the inside of a function, follows a
+value back to where it was formed, selects a part and says what should change,
+watches an agent change it, and later finds their own words attached to it.
+
+## Design
+
+**The site model.** The project is drawn like an architect's site model.
+
+- *The ground is what the code is.* Folders are terraces; files, types and
+  functions sit inside the thing that contains them, so containment needs no
+  lines. Position never depends on zoom, which lets people remember places.
+  Within every container, what starts work sits left and what it relies on sits
+  right.
+- *The air is how it connects.* Relations are threads above the ground. Shape of
+  the thread is the kind of relation; a thread tapers from user to used.
+- *Shape is kind, colour is meaning.* Shapes say folder, file, type, contract,
+  function, data. Colour is reserved for what is changing, your words, and the
+  direction of a connection.
+- *Attention is depth.* Selecting something leaves its branch and its
+  connections at full strength; everything else recedes into the background
+  colour. It stays visible, so the whole is never lost.
+- *Zoom is detail.* A container opens when it is large enough on screen to read,
+  or when it is entered.
+
+**Calm Technology.** Each principle decides something concrete:
+
+| Principle | Decision |
+| --- | --- |
+| Smallest possible attention | No dialogs, toasts or badges. One quiet status line. Panels exist only while something is selected. |
+| Inform and create calm | Nothing moves unless the code, the agent or you moved it. Rendering stops when nothing changes. |
+| Use the periphery | Agent work warms the place it touches and cools over time; work outside the view warms the nearest screen edge. |
+| Best of technology and humanity | People say why, in their words. The machine records what happened, and never writes the why. |
+| Communicate without speaking | State is shown on the model itself before it is written anywhere. |
+| Work even when it fails | No 3D: the outline still works. No agent or Pumas: the model, words and timeline still work. Broken syntax: the file stays, marked as partly read. |
+| Minimum technology | No account, server or telemetry. History comes from Git. Words are plain files in the project. |
+| Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. |
+
+## Binding decisions
+
+1. **Identity is a readable path**, `src/a.ts#Class.method`, with an ordinal for
+   duplicates. It survives edits elsewhere in the file. File renames recorded by
+   Git carry it forward. The byte-offset identities are removed.
+2. **Written facts, honest resolution.** Tree-sitter reads what is written in all
+   14 dialects. A linker resolves names through scope, imports and declared
+   types (`exact`), or through a unique name in the project (`inferred`, drawn
+   dashed). Anything else is counted as unresolved, never guessed.
+3. **Value flow** is recorded per function: arguments, bindings, results,
+   returns, reads and writes. A trace walks it across files on request.
+4. **The workspace is live.** One Rust owner watches the project, re-reads only
+   changed files and publishes ordered patches.
+5. **Intent is a project artefact.** Each quote is one immutable, content-named
+   file in `.whip/intent/`, so it travels and merges with the project. Records
+   hold the exact words, the time, the targets and nothing written by a model.
+   What an agent run changed is a separate, factual record that cites the quote.
+6. **History is Git plus the present.** The timeline reads commits, builds the
+   structure at each, and places quotes at their dates. Nothing is duplicated.
+7. **Agents are the user's own.** Claude Code and Codex run as child processes in
+   the project. Local models are reached through Pumas (contract 1, 0.9.0+).
+   Activity from agents started elsewhere arrives through optional hooks.
+8. **One request type, two transports.** Tauri carries it in the product. A
+   token-guarded loopback bridge, built only with a feature, carries it in tests
+   so a real browser exercises the real backend.
+9. The rust-analyzer service, the Cargo extractor, the app-data intent journal
+   and the first scene are superseded and removed when their replacement lands.
+   The journal was never released and no journal exists to migrate.
+
+## Composed-design review
+
+- *Independent concerns:* reading syntax (`syntax`, `flow`), linking and tracing
+  (`model`), liveness (`workspace`), history (`history`), words (`intent`),
+  agents (`agent`), transport (`api`), drawing (`src/scene`), interface (`src/ui`).
+- *What callers know:* only durable keys and the generated contract types. The
+  scene knows nodes, edges and emphasis; it knows nothing of agents or Git.
+- *Representative changes:* a new language touches `syntax` and one flow table; a
+  new agent touches one file in `agent`; a new visual state touches the palette.
+- *Deletion test:* removing `workspace` spreads diffing over every consumer;
+  removing the bridge leaves only simulated evidence for the interface; removing
+  `flow` removes traces, which are an objective.
+- *Contained complexity:* linking and layout. Both are pure and tested alone.
+
+## Milestones
+
+| | Goal | State |
+| --- | --- | --- |
+| 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Active` |
+| 2 | Site model: new scene and interface on the live model | `Planned` |
+| 3 | Words and time: intent in the project, history, timeline | `Planned` |
+| 4 | Agents: scoped prompts, live work, hooks, Pumas | `Planned` |
+| 5 | Finish: accessibility, scale, packaging, documentation | `Planned` |
+
+Next slice: milestone 1.
+
+## Acceptance
+
+| Id | Claim | Evidence | Status |
+| --- | --- | --- | --- |
+| A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `pending` |
+| A2 | An argument is followed across files to where it was formed | integration + user-workflow | `pending` |
+| A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `pending` |
+| A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |
+| A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `pending` |
+| A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `pending` |
+| A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `pending` |
+| A8 | Scrubbing the timeline shows the structure and words at that time | system | `pending` |
+| A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `pending` |
+| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `pending` |
+
+## Re-plan triggers
+
+WebKitGTK cannot draw the scene interactively; an agent's stream format cannot be
+followed; committing words to the project proves unacceptable to the user.
