@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+
+import { Folder, show, type Shown } from './bridge.ts';
+
+/** The principles of Calm Technology, as far as a running program can show them. */
+
+const folder = new Folder();
+let shown: Shown;
+const asked: string[] = [];
+
+before(async () => {
+  folder.write({
+    'src/counter.ts': `export interface Counts { total: number }
+export class Base { reset(): void {} }
+export class Counter extends Base {
+  total = 0;
+  add(by: number): void { this.total = by; }
+  show(): number { return this.total; }
+  twice(by: number): number { this.add(by); return this.show(); }
+  copy(): Counts { return { total: 0 }; }
+}
+`,
+    'src/far.ts': 'export function far(): number {\n  return 1;\n}\n',
+  });
+  folder.git('init', '-q', '-b', 'main');
+  folder.commit('feat: a counter');
+  shown = await show(folder);
+  shown.page.on('request', (request) => asked.push(request.url()));
+  await shown.page.reload();
+  await shown.page.getByRole('button', { name: 'Open a folder' }).click();
+  await shown.page.getByRole('navigation', { name: 'Where you are' }).waitFor();
+});
+
+after(async () => {
+  await shown?.close();
+  folder.remove();
+});
+
+const find = async (typed: string) => {
+  await shown.page.keyboard.press('Control+k');
+  await shown.page.keyboard.type(typed);
+  await shown.page.getByRole('option').first().waitFor();
+  await shown.page.keyboard.press('Enter');
+};
+const about = (name: string) => shown.page.getByRole('complementary', { name: `About ${name}` });
+
+/** How often the model is drawn while `meanwhile` lasts. */
+const drawings = async (meanwhile: () => Promise<unknown>) => {
+  await shown.page.evaluate(() => {
+    const seen = globalThis as unknown as { drawings: number };
+    const kind = WebGL2RenderingContext.prototype;
+    if (seen.drawings === undefined) {
+      const draw = kind.drawElementsInstanced;
+      kind.drawElementsInstanced = function (...given) {
+        seen.drawings += 1;
+        draw.apply(this, given);
+      };
+    }
+    seen.drawings = 0;
+  });
+  await meanwhile();
+  return shown.page.evaluate(() => (globalThis as unknown as { drawings: number }).drawings);
+};
+const quiet = () => shown.page.waitForTimeout(1500);
+
+test('every kind of connection is told apart, in the model and in words', async () => {
+  await find('Counter');
+  await about('Counter').getByRole('button', { name: /Base extends/ }).waitFor();
+  await find('total');
+  await about('total').getByRole('button', { name: /add changes it/ }).waitFor();
+  await about('total').getByRole('button', { name: /show reads it/ }).waitFor();
+  await find('twice');
+  await about('twice').getByRole('button', { name: /add calls/ }).waitFor();
+  await find('copy');
+  await about('copy').getByRole('button', { name: /Counts takes its shape from/ }).waitFor();
+  await shown.page.getByRole('button', { name: 'Key' }).click();
+  const lines = await shown.page.locator('#key ul').nth(1).locator('li').evaluateAll((items) => items.map((item) => ({ name: item.textContent?.trim(), line: item.querySelector('svg')?.innerHTML })));
+  assert.equal(new Set(lines.map(({ line }) => line)).size, lines.length);
+  assert.ok(lines.length >= 6);
+  await shown.page.getByRole('button', { name: 'Key' }).click();
+});
+
+test('it is still while nothing happens', async () => {
+  await quiet();
+  assert.equal(await drawings(quiet), 0);
+});
+
+test('a change elsewhere is shown, and takes no attention', async () => {
+  const { page } = shown;
+  await find('twice');
+  await about('twice').waitFor();
+  await quiet();
+  const focus = () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80));
+  const before = await focus();
+  const drawn = await drawings(async () => {
+    folder.write({ 'src/far.ts': 'export function far(): number {\n  return 2;\n}\n' });
+    await page.waitForTimeout(2500);
+  });
+  assert.ok(drawn > 0);
+  assert.equal(await focus(), before);
+  assert.ok(await about('twice').isVisible());
+  assert.equal(await page.locator('dialog, [role=dialog], [role=alertdialog], [role=alert], [aria-live=assertive], audio').count(), 0);
+});
+
+test('nothing leaves this computer', () => {
+  assert.ok(asked.length > 0);
+  assert.deepEqual(asked.filter((url) => !['127.0.0.1', ''].includes(new URL(url).hostname)), []);
+});
+
+test('it still works when the model cannot be drawn', async () => {
+  const context = await shown.page.context().browser()!.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.goto(shown.page.url());
+  // The backend still has the folder open, so the page arrives in it by itself.
+  await page.getByRole('navigation', { name: 'Where you are' }).waitFor();
+  const tree = page.getByRole('tree');
+  if (!(await tree.isVisible())) await page.getByRole('button', { name: 'Outline' }).click();
+  await tree.getByRole('treeitem', { name: /^src,/ }).click();
+  await tree.getByRole('treeitem', { name: /^counter.ts,/ }).click();
+  await page.getByRole('complementary', { name: 'About counter.ts' }).getByLabel('What should change here, and why?').waitFor();
+  await context.close();
+});
+
+test('nothing went wrong on the way', () => assert.deepEqual(shown.complaints, []));
