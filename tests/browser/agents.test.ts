@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -12,6 +12,7 @@ let shown: Shown;
 /** Reports like Claude Code does, and waits for a sign before each step. */
 const AGENT = `#!/bin/sh
 cat > task.txt
+echo $$ > agent.pid
 step() { while [ ! -e "$1" ]; do sleep 0.05; done; }
 say() { echo '{"type":"assistant","message":{"content":['"$1"']}}'; }
 say '{"type":"tool_use","name":"Read","input":{"file_path":"'"$PWD"'/src/prices.ts"}}'
@@ -94,6 +95,17 @@ test('a terminal is followed only while that is wanted', async () => {
 });
 
 test('nothing went wrong on the way', () => assert.deepEqual(shown.complaints, []));
+
+test('an agent ends with the program that started it', async () => {
+  const panel = shown.page.getByRole('complementary');
+  await panel.getByLabel('What should change here, and why?').fill('Wait for a sign.');
+  await panel.getByRole('button', { name: 'Ask Claude Code' }).click();
+  await working().getByText('is reading').waitFor();
+  const agent = Number(readFileSync(join(folder.path, 'agent.pid'), 'utf8'));
+  process.kill(agent, 0);
+  await shown.close();
+  assert.throws(() => process.kill(agent, 0), { code: 'ESRCH' });
+});
 
 async function until(met: () => boolean): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {

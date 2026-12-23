@@ -19,6 +19,7 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --output machine",
     "test:frontend": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "test:browser": "vite build --mode bridge --outDir dist-bridge --logLevel warn && cargo build --quiet --locked --no-default-features --features bridge --bin whip-bridge && node --experimental-strip-types --test --test-concurrency=1 \"tests/browser/*.test.ts\"",
+    "test:desktop": "tauri build --no-bundle && node --experimental-strip-types --test \"tests/desktop/*.test.ts\"",
     "test": "npm run test:frontend",
     "check": "npm run lint && npm run typecheck && npm run test:frontend",
     "setup": "git config core.hooksPath .githooks && npm ci"
@@ -37,6 +38,7 @@
     "@tauri-apps/cli": "^2.9.0",
     "@types/node": "^22.14.0",
     "@types/three": "^0.184.0",
+    "axe-core": "^4.14.1",
     "eslint": "^9.0.0",
     "eslint-plugin-svelte": "^3.0.0",
     "globals": "^16.0.0",

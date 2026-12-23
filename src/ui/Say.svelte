@@ -49,9 +49,12 @@
     {#if session.agents.agents.length > 1}
       <p class="which">
         <label for="agent">Agent</label>
-        <select id="agent" value={agent?.id} onchange={(event) => session.prefer(event.currentTarget.value)}>
-          {#each session.agents.agents as { id, name } (id)}<option value={id}>{name}</option>{/each}
-        </select>
+        <span class="choice">
+          <select id="agent" value={agent?.id} onchange={(event) => session.prefer(event.currentTarget.value)}>
+            {#each session.agents.agents as { id, name } (id)}<option value={id}>{name}</option>{/each}
+          </select>
+          <svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
+        </span>
       </p>
     {/if}
     <p>
@@ -131,10 +134,27 @@
     align-items: baseline;
   }
 
-  select {
+  .choice {
+    position: relative;
     flex: 1;
     min-width: 0;
-    padding: 3px 4px;
+  }
+
+  .choice svg {
+    position: absolute;
+    right: 8px;
+    top: calc(50% - 3px);
+    pointer-events: none;
+    fill: none;
+    stroke: var(--paper-ink);
+    stroke-width: 1.4;
+  }
+
+  select {
+    appearance: none;
+    width: 100%;
+    padding: 3px 24px 3px 8px;
+    border-radius: 0;
     border: 1px solid color-mix(in srgb, var(--paper-ink) 45%, transparent);
     background: transparent;
     font: inherit;

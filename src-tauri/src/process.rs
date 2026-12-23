@@ -161,6 +161,25 @@ pub fn own_group(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Runs `work` when this program is told to quit from outside, so that what it started
+/// does not outlive it. Afterwards the program is expected to end.
+pub fn on_quit(work: impl FnOnce() + Send + 'static) {
+    #[cfg(unix)]
+    {
+        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+        // Fails only when the system has no signals left to give; quitting is then abrupt.
+        if let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGHUP, SIGINT, SIGTERM]) {
+            std::thread::spawn(move || {
+                if signals.forever().next().is_some() {
+                    work();
+                }
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    drop(work);
+}
+
 /// Writes a program for a test. A shell does the writing: while this process holds the
 /// file open, a child started by another test would inherit it and keep it busy.
 #[cfg(all(test, unix))]

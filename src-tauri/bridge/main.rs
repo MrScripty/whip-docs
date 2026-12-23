@@ -55,6 +55,11 @@ fn main() -> std::io::Result<()> {
         port,
     });
     println!("http://127.0.0.1:{port}/?token={}", bridge.token);
+    let ending = bridge.clone();
+    whip_docs::process::on_quit(move || {
+        ending.service.close();
+        std::process::exit(0);
+    });
     let open = Arc::new(());
     for stream in listener.incoming().flatten() {
         if Arc::strong_count(&open) > MAX_CONNECTIONS {

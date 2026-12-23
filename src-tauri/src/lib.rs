@@ -1,5 +1,5 @@
 //! Reads a project into parts and relations and keeps them current. Runs without a
-//! desktop; `main.rs` and `bin/bridge.rs` give it a window.
+//! desktop; `main.rs` and `bridge/main.rs` give it a window.
 pub mod agent;
 pub mod flow;
 pub mod git;

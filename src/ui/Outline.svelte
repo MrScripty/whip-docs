@@ -60,6 +60,7 @@
     else if (event.key === 'ArrowRight' && row.open) void go(rows[index + 1]?.id);
     else if (event.key === 'ArrowLeft' && row.open) opened[row.id] = false;
     else if (event.key === 'ArrowLeft') void go(rows.find((other) => other.id === row.node.parent)?.id);
+    else if ((event.key === 'Enter' || event.key === ' ') && (event.ctrlKey || event.metaKey)) session.toggle(row.id);
     else if (event.key === 'Enter' || event.key === ' ') {
       session.select(row.id);
       if (row.open !== null) opened[row.id] = !row.open;
@@ -69,7 +70,7 @@
   }
 </script>
 
-<ul role="tree" aria-label="Outline of the project" bind:this={host}>
+<ul role="tree" aria-multiselectable="true" aria-label="Outline of the project" bind:this={host}>
   {#each rows as row (row.id)}
     <li
       role="treeitem"
@@ -78,11 +79,15 @@
       aria-posinset={row.at}
       aria-setsize={row.of}
       aria-expanded={row.open ?? undefined}
-      aria-selected={row.id === session.selected}
+      aria-selected={row.id === session.selected || session.also.includes(row.id)}
       aria-label="{row.node.name}, {roleOf(row.node)}{row.node.change ? `, ${row.node.change}` : ''}"
       tabindex={row.id === current ? 0 : -1}
       style:--level={row.level - 1}
-      onclick={() => {
+      onclick={(event) => {
+        if (event.ctrlKey || event.metaKey) {
+          session.toggle(row.id);
+          return;
+        }
         session.select(row.id);
         if (row.open !== null) opened[row.id] = !row.open;
       }}

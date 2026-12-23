@@ -4,6 +4,8 @@ See what a codebase is made of, watch it change, and keep the reasons for it in 
 
 Whip Docs draws a project as an architect's model. Folders are terraces, files are slabs, and the types and functions on them have their own shapes. Come closer and things open: a file shows its functions, a function shows its arguments, what it does with them and what it returns. Threads show what relies on what.
 
+![This repository as a model, with files changed since the last commit in red](docs/images/whole-project.png)
+
 It reads Rust, TypeScript, JavaScript, JSX/TSX, Svelte 5, Python, Lua, Kotlin, Zig, C#, C, C++ and Odin. Everything happens on your computer. There is no account and no server, and nothing leaves it unless you ask an agent that works elsewhere.
 
 ## Run it
@@ -18,6 +20,8 @@ npm run dev:desktop
 ```
 
 Then choose **Open a folder**.
+
+To install it instead, `npm run tauri build` makes a package for your system in `target/release/bundle/`. Only the Debian package has been tried so far.
 
 ## Find your way
 
@@ -37,6 +41,8 @@ Then choose **Open a folder**.
 **Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, for keyboards and screen readers, and still works on computers that cannot draw the model.
 
 What you select stands out and the rest steps back. Edits show up as they are saved: a changed part warms up and cools down again, and work outside the view warms the edge of the window it lies behind.
+
+![An order followed back from totalOf to the checkout function where it was made](docs/images/following-a-value.png)
 
 ## Your words
 
@@ -70,7 +76,10 @@ The model comes from reading source code, without compiling or running it. Where
 npm run check                                       # interface: lint, types, tests
 cargo test --no-default-features --workspace        # backend
 npm run test:browser                                # both together, in Chrome
+npm run test:desktop                                # the real program in its own window
 ```
+
+The desktop test builds a release, so it runs on your computer and not in hosted checks. It needs `tauri-driver`, `WebKitWebDriver` and `Xvfb`.
 
 `scripts/check` runs the same stages for hooks and hosted checks. The plan and its evidence are in [docs/plans/living-model](docs/plans/living-model/plan.md).
 

@@ -59,7 +59,7 @@ web_checks() {
 
 # The interface, the backend and what joins them, in a real browser.
 browser_check() {
-  touches '^(src/|public/|index\.html|src-tauri/src/|tests/browser/|package-lock\.json|Cargo\.lock|vite\.config|scripts/check$)' || return 0
+  touches '^(src/|public/|index\.html|src-tauri/(src|bridge)/|tests/browser/|package-lock\.json|Cargo\.lock|vite\.config|scripts/check$)' || return 0
   note "browser: explore a small project"
   npm run --silent test:browser
 }
