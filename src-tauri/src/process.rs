@@ -29,7 +29,7 @@ pub fn answer(
         Some(_) => Stdio::piped(),
         None => Stdio::null(),
     };
-    let mut child = command
+    let mut child = quiet(command)
         .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -98,13 +98,15 @@ pub fn find(name: &str) -> Option<PathBuf> {
     places
         .into_iter()
         .filter(|place| place.is_absolute())
-        .map(|place| {
-            place
-                .join(name)
-                .with_extension(std::env::consts::EXE_EXTENSION)
-        })
+        .flat_map(|place| ENDINGS.map(|ending| place.join(format!("{name}{ending}"))))
         .find(|path| runnable(path))
 }
+
+/// What Node installs on Windows is a script beside the real program.
+#[cfg(windows)]
+const ENDINGS: [&str; 2] = [".exe", ".cmd"];
+#[cfg(not(windows))]
+const ENDINGS: [&str; 1] = [""];
 
 fn runnable(path: &Path) -> bool {
     let Ok(about) = path.metadata() else {
@@ -119,10 +121,21 @@ fn runnable(path: &Path) -> bool {
     about.is_file()
 }
 
+/// Keeps Windows from opening a console window for each program.
+fn quiet(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// A command whose own folder is searched first: programs installed with Node find the
 /// matching `node` there.
 pub fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
+    quiet(&mut command);
     let listed = std::env::var_os("PATH").unwrap_or_default();
     let own = program.parent().map(Path::to_owned);
     let places = own.into_iter().chain(std::env::split_paths(&listed));
@@ -145,7 +158,7 @@ pub fn end_group(leader: u32, now: bool) {
     #[cfg(windows)]
     {
         let _ = now;
-        let _ = Command::new("taskkill")
+        let _ = quiet(&mut Command::new("taskkill"))
             .args(["/T", "/F", "/PID", &leader.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
