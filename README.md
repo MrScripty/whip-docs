@@ -21,7 +21,7 @@ npm run dev:desktop
 
 Then choose **Open a folder**.
 
-To install it instead, `npm run tauri build` makes a package for your system in `target/release/bundle/`. Only the Debian package has been tried so far.
+To install it instead, `npm run tauri build` makes a package for your system in `target/release/bundle/`. The Linux and Windows packages are built and started by [a workflow](.github/workflows/packages.yml), which also keeps them for two weeks.
 
 ## Find your way
 
