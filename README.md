@@ -38,6 +38,10 @@ To install it instead, `npm run tauri build` makes a package for your system in 
 | Say what should change | Select a part and write in the yellow field |
 | Go back in time | Drag along the line at the bottom, or use its arrow keys |
 
+Close to functions and types, each kind of connection has its own line: calls, reading memory, changing memory, using a type and extending one. Around a selection the lines are told apart at any distance.
+
+![Calls, reads, changes, type uses and inheritance around a small class, with the key open](docs/images/kinds-of-connection.png)
+
 **Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, for keyboards and screen readers, and still works on computers that cannot draw the model.
 
 What you select stands out and the rest steps back. Edits show up as they are saved: a changed part warms up and cools down again, and work outside the view warms the edge of the window it lies behind.

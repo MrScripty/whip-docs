@@ -9,3 +9,4 @@
 | 5 | important | The Debian package failed because Cargo also found the test bridge as a second program | fixed: the bridge lives outside `src/bin` |
 | 6 | minor | Zooming could end at bare floor with nothing in view | fixed: the nearest view depends on the parts around the pointer |
 | 7 | minor | WebKitGTK drew the model over the fades behind the header and footer | fixed |
+| 8 | important | Reading and changing memory looked the same, and without a selection every connection looked like a call | fixed: each kind has its own line, also without a selection when seen from near by |
