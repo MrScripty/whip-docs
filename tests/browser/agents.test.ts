@@ -90,9 +90,21 @@ test('a terminal is followed only while that is wanted', async () => {
   const choice = page.getByLabel(/Show Claude Code at work/);
   assert.equal(await choice.isChecked(), false);
   assert.deepEqual([settings, join(folder.path, '.whip/live')].filter(existsSync), []);
+  // Answers come late here, so that an old one could undo a newer wish.
+  await page.route('**/request', async (route) => {
+    const response = await route.fetch();
+    if (route.request().postData()?.includes('"agents"')) await page.waitForTimeout(400);
+    await route.fulfill({ response });
+  });
   await choice.check();
   await until(() => existsSync(settings));
+  await page.waitForTimeout(100);
   await choice.uncheck();
+  for (let looks = 0; looks < 20; looks += 1) {
+    assert.equal(await choice.isChecked(), false);
+    await page.waitForTimeout(50);
+  }
+  await page.unroute('**/request');
   await until(() => !existsSync(settings));
 });
 

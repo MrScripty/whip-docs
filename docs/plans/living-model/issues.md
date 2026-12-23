@@ -17,3 +17,4 @@
 | 13 | minor | The desktop test had broken unseen, because hosted checks never ran it | fixed: it runs whenever packages are built |
 | 14 | important | On Linux a screen reader was not told when an agent started, finished or failed | fixed: the program announces it; heard with Orca |
 | 15 | minor | The desktop test once got no answer from the Windows driver within 30 s. It passed in thirteen other runs, the last in 9 s after a full build | open: cause unknown; it now waits longer and fails clearly |
+| 16 | important | Turning off following of a terminal right after turning it on could show it as on again for a moment | fixed: the last wish is what is shown, and wishes are carried out in order |
