@@ -10,6 +10,8 @@ export interface Link {
   listen(hear: (event: Event) => void): Promise<() => void>;
   /** A folder the person picked, or nothing when they changed their mind. */
   chooseFolder(): Promise<string | null>;
+  /** Has a screen reader say what a live region now holds, where the window does not do so itself. */
+  say(text: string): void;
 }
 
 export class Refused extends Error {

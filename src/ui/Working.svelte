@@ -19,8 +19,11 @@
     return count === 1 ? '1 part changed.' : `${count} parts changed.`;
   }
 
+  const ended = (run: Run) => (run.status === 'done' ? 'has finished' : run.status === 'stopped' ? 'was stopped' : 'did not finish');
+
   /** Only a start and an end are worth interrupting for. */
-  const news = $derived(session.runs.map((run) => (run.status === null ? `${run.agent} is working.` : `${run.agent} has ended.`)).join(' '));
+  const news = $derived(session.runs.map((run) => (run.status === null ? `${run.agent} is working.` : `${run.agent} ${ended(run)}.`)).join(' '));
+  $effect(() => session.tell(news));
 </script>
 
 <p class="unseen" role="status">{news}</p>
@@ -33,7 +36,7 @@
         {#if run.doing?.kind !== 'running' && where(run)}<button type="button" onclick={() => session.select(where(run)?.id ?? null)}>{where(run)?.name}</button>{/if}
       {:else}
         {run.agent}
-        {run.status === 'done' ? 'has finished' : run.status === 'stopped' ? 'was stopped' : 'did not finish'}.
+        {ended(run)}.
         {#if run.quote}<button type="button" onclick={() => session.read(run.quote)}>{changed(run)}</button>{/if}
       {/if}
     </p>

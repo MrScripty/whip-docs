@@ -22,5 +22,6 @@ export function bridge(address: URL): Link {
       return () => events.close();
     },
     chooseFolder: async () => address.searchParams.get('open'),
+    say: () => {},
   };
 }

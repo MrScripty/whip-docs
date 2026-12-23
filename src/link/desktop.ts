@@ -18,4 +18,5 @@ export const desktop: Link = {
   async chooseFolder() {
     return open({ directory: true, multiple: false, title: 'Open a project folder' });
   },
+  say: (text) => void invoke('say', { text }),
 };
