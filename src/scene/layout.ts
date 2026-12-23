@@ -1,4 +1,5 @@
 import type { Node, Project } from '../project/Project.ts';
+import type { Patch } from '../wire/Patch.ts';
 
 /**
  * Where everything stands. A part sits inside the thing that contains it, at a place
@@ -26,11 +27,36 @@ export type Pull = readonly [from: number, to: number, weight: number];
 export class Layout {
   readonly spots = new Map<number, Spot>();
 
-  /** Places everything, moving what was already placed as little as possible. */
-  update(project: Project): void {
-    const pulls = siblingPulls(project);
-    for (const id of this.spots.keys()) if (!project.nodes.has(id)) this.spots.delete(id);
-    this.place(project, project.top.id, pulls);
+  /**
+   * Places everything, moving what was already placed as little as possible. With the
+   * patch that led to this project, whatever it leaves alone is not looked at.
+   */
+  update(project: Project, patch?: Pick<Patch, 'nodes' | 'gone'>): void {
+    const touched = patch && this.around(patch);
+    let pulls: Map<number, Pull[]> | undefined;
+    for (const id of patch?.gone ?? this.spots.keys()) {
+      if (project.nodes.has(id)) continue;
+      for (const known of [this.spots, this.counts, this.above]) known.delete(id);
+    }
+    this.place(project, project.top.id, (id) => (pulls ??= siblingPulls(project)).get(id) ?? [], touched);
+  }
+
+  /** What changed and everything around it, where it stood and where it stands. */
+  private around(patch: Pick<Patch, 'nodes' | 'gone'>): ReadonlySet<number> {
+    const touched = new Set<number>();
+    const parents = new Map(patch.nodes.map((node) => [node.id, node.parent]));
+    const climb = (from: number | null | undefined) => {
+      for (let at = from; at !== null && at !== undefined; at = parents.get(at) ?? this.above.get(at)) {
+        if (touched.has(at)) return;
+        touched.add(at);
+      }
+    };
+    for (const id of patch.gone) climb(this.above.get(id));
+    for (const node of patch.nodes) {
+      climb(node.id);
+      climb(this.above.get(node.id));
+    }
+    return touched;
   }
 
   /** The same places, to change without losing these. */
@@ -38,17 +64,21 @@ export class Layout {
     const copy = new Layout();
     for (const [id, spot] of this.spots) copy.spots.set(id, { ...spot });
     for (const [id, count] of this.counts) copy.counts.set(id, count);
+    for (const [id, parent] of this.above) copy.above.set(id, parent);
     return copy;
   }
 
-  private place(project: Project, id: number, pulls: Map<number, Pull[]>): number {
+  private place(project: Project, id: number, pulls: (id: number) => readonly Pull[], touched?: ReadonlySet<number>): number {
     const node = project.nodes.get(id);
     if (!node) return 0;
+    const same = touched && !touched.has(id) ? this.spots.get(id) : undefined;
+    if (same) return same.r;
     let moved = false;
     const items: Item[] = [];
     for (const child of project.children(id)) {
       const before = this.spots.get(child);
-      const r = this.place(project, child, pulls);
+      const r = this.place(project, child, pulls, touched);
+      this.above.set(child, id);
       moved ||= !before || Math.abs(before.r - r) > 1e-6;
       items.push({ id: child, r, before });
     }
@@ -57,7 +87,7 @@ export class Layout {
     const count = this.counts.get(id);
     if (moved || !known || count !== items.length) {
       // The project itself has no edge, so it may take the shape of a window.
-      const arranged = arrange(items, pulls.get(id) ?? [], node.parent === null ? 1.4 : 1);
+      const arranged = arrange(items, pulls(id), node.parent === null ? 1.4 : 1);
       for (const item of items) {
         const spot = arranged.spots.get(item.id);
         if (spot) this.spots.set(item.id, spot);
@@ -72,6 +102,8 @@ export class Layout {
   }
 
   private readonly counts = new Map<number, number>();
+  /** What each part stood in. */
+  private readonly above = new Map<number, number>();
 }
 
 /** How much ground a part needs for itself. Area follows the amount of code. */
@@ -103,29 +135,29 @@ function margin(node: Node, r: number): number {
 
 /** Every relation, seen between the two siblings that contain its ends. */
 export function siblingPulls(project: Project): Map<number, Pull[]> {
-  const depth = new Map<number, number>();
-  const measure = (id: number, at: number) => {
-    depth.set(id, at);
-    for (const child of project.children(id)) measure(child, at + 1);
-  };
-  measure(project.top.id, 0);
+  // Parents and depths by number: large projects have hundreds of thousands of relations.
+  const order = [...project.within(project.top.id)];
+  const size = order.reduce((most, id) => Math.max(most, id), 0) + 1;
+  const parents = new Int32Array(size).fill(-1);
+  const depths = new Int32Array(size);
+  for (const id of order) {
+    const parent = project.nodes.get(id)?.parent ?? -1;
+    parents[id] = parent;
+    if (parent >= 0) depths[id] = (depths[parent] ?? 0) + 1;
+  }
+  const parent = (id: number) => parents[id] ?? -1;
   const sums = new Map<number, Map<number, [number, number, number]>>();
   for (const edge of project.edges.values()) {
-    let from: number | null | undefined = edge.from;
-    let to: number | null | undefined = edge.to;
-    const parent = (id: number) => project.nodes.get(id)?.parent ?? null;
-    let fromDepth = depth.get(from) ?? 0;
-    let toDepth = depth.get(to) ?? 0;
-    while (fromDepth > toDepth && from !== null) { from = parent(from); fromDepth -= 1; }
-    while (toDepth > fromDepth && to !== null) { to = parent(to); toDepth -= 1; }
-    if (from === null || to === null || from === to) continue;
-    let above = parent(from);
-    while (above !== parent(to) && above !== null) {
-      from = above;
-      to = parent(to) ?? to;
-      above = parent(from);
+    let { from, to } = edge;
+    for (let more = (depths[from] ?? 0) - (depths[to] ?? 0); more > 0; more -= 1) from = parent(from);
+    for (let more = (depths[to] ?? 0) - (depths[from] ?? 0); more > 0; more -= 1) to = parent(to);
+    if (from === to) continue;
+    while (parent(from) !== parent(to)) {
+      from = parent(from);
+      to = parent(to);
     }
-    if (above === null || from === to) continue;
+    const above = parent(from);
+    if (above < 0) continue;
     const pairs = sums.get(above) ?? new Map<number, [number, number, number]>();
     sums.set(above, pairs);
     // One number for both: ids stay far below this.

@@ -76,6 +76,26 @@ test('an addition leaves the rest nearly where it was', () => {
   for (const id of shown.children(2)) assert.deepEqual(layout.spots.get(id), before.get(id));
 });
 
+test('a patch leads to the same places as looking at everything again', () => {
+  const [one, all] = [sample(), sample()];
+  const [quick, whole] = [new Layout(), new Layout()];
+  quick.update(one);
+  whole.update(all);
+  const patches = [
+    { nodes: [node(99, 1, 'function', 'a.ts#new', 50)], gone: [], edges: [edge(4, 99)], cut: [], touched: [] },
+    { nodes: [node(20, 2, 'function', 'f2#x20', 900)], gone: [6, 30], edges: [], cut: [], touched: [] },
+    { nodes: [node(100, 0, 'directory', 'd'), node(101, 100, 'file', 'd/e.ts')], gone: [99], edges: [], cut: [], touched: [] },
+    { nodes: [], gone: [100, 101], edges: [], cut: [], touched: [] },
+  ];
+  for (const patch of patches) {
+    one.apply(patch);
+    all.apply(patch);
+    quick.update(one, patch);
+    whole.update(all);
+    assert.deepEqual(new Map([...quick.spots].sort(([a], [b]) => a - b)), new Map([...whole.spots].sort(([a], [b]) => a - b)));
+  }
+});
+
 test('hundreds of siblings are placed quickly', () => {
   const items = Array.from({ length: 600 }, (_, id) => ({ id, r: 1 + (id % 7) / 3 }));
   const started = performance.now();

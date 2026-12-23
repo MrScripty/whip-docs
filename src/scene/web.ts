@@ -1,6 +1,7 @@
-import { fileOf, owner } from '../project/connections.ts';
+import { owner } from '../project/connections.ts';
 import type { Project } from '../project/Project.ts';
 import type { EdgeKind } from '../wire/EdgeKind.ts';
+import type { Patch } from '../wire/Patch.ts';
 
 /** How a relation stands to the selection. */
 export type Side = 'rest' | 'own' | 'relies' | 'used';
@@ -27,7 +28,8 @@ const SIDES: readonly Side[] = ['relies', 'used', 'own', 'rest'];
  */
 export class Web {
   private readonly ids: Int32Array;
-  private readonly at = new Map<number, number>();
+  /** The position of each part, by its number. */
+  private readonly at: Int32Array;
   private readonly parent: Int32Array;
   /** The first position after a part's own; everything between is inside it. */
   private readonly end: Int32Array;
@@ -45,28 +47,52 @@ export class Web {
     const order = [...project.within(project.top.id)];
     const size = order.length;
     this.ids = Int32Array.from(order);
-    order.forEach((id, at) => this.at.set(id, at));
+    this.at = new Int32Array(order.reduce((most, id) => Math.max(most, id), 0) + 1).fill(-1);
+    order.forEach((id, at) => { this.at[id] = at; });
     this.parent = new Int32Array(size);
     this.end = new Int32Array(size);
     this.file = new Int32Array(size);
     this.owner = new Int32Array(size);
     this.holder = new Int32Array(size);
+    order.forEach((id, at) => {
+      const node = project.nodes.get(id);
+      const above = node?.parent === null || node?.parent === undefined ? -1 : this.place(node.parent);
+      this.parent[at] = above;
+      // Whatever is in a file or a folder stands for itself or for the file it is in.
+      const around = above < 0 ? -1 : (this.file[above] ?? -1);
+      const inFile = around >= 0 && project.nodes.get(order[around] ?? -1)?.kind === 'file';
+      this.file[at] = inFile && node?.kind !== 'file' ? around : at;
+      this.owner[at] = this.place(owner(project, id)?.id ?? id);
+    });
     for (let at = size - 1; at >= 0; at -= 1) {
-      const id = order[at] ?? 0;
-      const parent = project.nodes.get(id)?.parent;
-      this.parent[at] = parent === null || parent === undefined ? -1 : (this.at.get(parent) ?? -1);
       this.end[at] = Math.max(this.end[at] ?? 0, at + 1);
       const above = this.parent[at] ?? -1;
       if (above >= 0) this.end[above] = Math.max(this.end[above] ?? 0, this.end[at] ?? 0);
-      this.file[at] = this.at.get(fileOf(project, id)?.id ?? id) ?? at;
-      this.owner[at] = this.at.get(owner(project, id)?.id ?? id) ?? at;
     }
-    const edges = [...project.edges.values()];
-    this.from = Int32Array.from(edges, (edge) => this.at.get(edge.from) ?? 0);
-    this.to = Int32Array.from(edges, (edge) => this.at.get(edge.to) ?? 0);
-    this.kind = Uint8Array.from(edges, (edge) => KINDS.indexOf(edge.kind));
-    this.count = Int32Array.from(edges, (edge) => edge.count);
-    this.exact = Uint8Array.from(edges, (edge) => Number(edge.exact));
+    const edges = project.edges.size;
+    this.from = new Int32Array(edges);
+    this.to = new Int32Array(edges);
+    this.kind = new Uint8Array(edges);
+    this.count = new Int32Array(edges);
+    this.exact = new Uint8Array(edges);
+    let at = 0;
+    for (const edge of project.edges.values()) {
+      this.from[at] = Math.max(0, this.place(edge.from));
+      this.to[at] = Math.max(0, this.place(edge.to));
+      this.kind[at] = KINDS.indexOf(edge.kind);
+      this.count[at] = edge.count;
+      this.exact[at] = Number(edge.exact);
+      at += 1;
+    }
+  }
+
+  /** Whether a patch leaves every part and relation in this table as it is. */
+  outlasts(patch: Pick<Patch, 'nodes' | 'gone' | 'edges' | 'cut'>): boolean {
+    return patch.gone.length + patch.edges.length + patch.cut.length === 0 && patch.nodes.every(({ id }) => this.place(id) >= 0);
+  }
+
+  private place(id: number): number {
+    return this.at[id] ?? -1;
   }
 
   /**
@@ -80,7 +106,7 @@ export class Web {
       const above = parent[at] ?? -1;
       holder[at] = seen.has(this.ids[at] ?? -1) ? at : above < 0 ? -1 : (holder[above] ?? -1);
     }
-    const chosen = selected === null ? -1 : (this.at.get(selected) ?? -1);
+    const chosen = selected === null ? -1 : this.place(selected);
     const last = chosen < 0 ? -1 : (end[chosen] ?? -1);
     const beside = coarse ? this.file : this.owner;
     const known = new Map<number, number>();

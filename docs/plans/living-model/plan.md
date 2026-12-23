@@ -131,8 +131,8 @@ answers of the backend were the same to the byte.
 | Looking inside a function there (median) | 174 to 379 ms | 124 to 148 ms |
 | Most memory the backend used for 8,897 files | 716 to 722 MB | 533 to 539 MB |
 
-After an edit in that project the window still stands still for up to about a second
-while the machine is this busy.
+After an edit in that project the window stood still twice, for 260 to 610 ms each. It
+now does so for 80 to 260 ms each, measured in turns on the same busy machine.
 
 ## Acceptance
 
