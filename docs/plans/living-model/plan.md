@@ -119,7 +119,7 @@ at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 
 | Id | Claim | Evidence | Status |
 | --- | --- | --- | --- |
-| A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`) |
+| A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`; `tests/browser/languages.test.ts` has each of the 14 dialects find a call in another file and follow its argument back, in the running program) |
 | A2 | An argument is followed across files to where it was formed | integration + user-workflow | `satisfied` (`tests/browser/explore.test.ts`) |
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `satisfied` (3,621, 12,000 and 24,154 files, measured above) |
