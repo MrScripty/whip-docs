@@ -40,16 +40,22 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends libwebkit2gtk-4.1-dev xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb
       - run: npm ci --ignore-scripts --no-audit --no-fund
       # The Linux tests already ran for the proposal.
       - if: runner.os != 'Linux'
         run: cargo test --no-default-features --workspace --locked
       - run: npx tauri build --bundles ${{ matrix.bundles }}
-      - name: It starts and stays
+      - if: runner.os == 'Linux'
+        name: It works in its own window
         run: |
-          program=target/release/whip-docs
-          if [[ $RUNNER_OS == Linux ]]; then xvfb-run -a "$program" & else "$program" & fi
+          cargo install tauri-driver --version 2.0.6 --locked --quiet
+          node --experimental-strip-types --test "tests/desktop/*.test.ts"
+      # There is no such driver for macOS, and Windows needs one that matches its browser.
+      - if: runner.os != 'Linux'
+        name: It starts and stays
+        run: |
+          target/release/whip-docs &
           sleep 20
           kill -0 $!
           kill $!
