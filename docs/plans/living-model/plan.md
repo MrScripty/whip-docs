@@ -45,6 +45,11 @@ watches an agent change it, and later finds their own words attached to it.
 | Minimum technology | No account, server or telemetry. History comes from Git. Words are plain files in the project. |
 | Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. |
 
+`tests/browser/calm.test.ts` checks what a running program can show of these: nothing
+is drawn while nothing happens, a change elsewhere moves neither focus nor panel and
+opens no dialog, no request leaves the computer, and the outline and words still work
+when the model cannot be drawn. The rest are choices to judge by looking.
+
 ## Binding decisions
 
 1. **Identity is a readable path**, `src/a.ts#Class.method`, with an ordinal for
@@ -118,16 +123,20 @@ at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `satisfied` (3,621 and 12,000 files, measured above) |
 | A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
-| A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `satisfied` (`tests/browser/agents.test.ts`, `project::tests::agents`; real runs of Claude Code 2.1.357 from the panel and from a terminal, and of OpenCode 2.4.4 against a stand-in for Pumas) |
+| A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `satisfied` (`tests/browser/agents.test.ts`, `project::tests::agents`; real runs of Claude Code 2.1.357 from the panel and from a terminal, and of OpenCode 2.4.4 with a 4B model served by Pumas 0.9.0) |
 | A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `satisfied` (`words::tests`, `project::tests`, `tests/browser/words.test.ts`) |
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
 | A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `satisfied` on Linux (`tests/desktop/program.test.ts`, run against the program from the Debian package, with a stand-in for the agent) |
+| A11 | Kinds of connection are told apart by shape, in the model and in words | user-workflow, screenshots | `satisfied` (`tests/browser/calm.test.ts`, `src/scene/web.test.ts`, [picture](../../images/kinds-of-connection.png)) |
 | A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`) |
 
 Not verified: use with a real screen reader, the packages for macOS, Windows and other
-Linux formats, a full Codex run, because the account had reached its limit (its
-failure was read correctly), and Pumas 0.9.0 itself, which is not released. The
-discovery answers were recorded from Pumas 0.8.2, which speaks the same contract.
+Linux formats, and a full Codex run, because the account had reached its limit (its
+failure was read correctly).
+
+Pumas 0.9.0 is not released, so it was built from its source at `5293ea56` and run
+with a library of its own. The agent found the model, changed the function it was
+asked about in 36 s, and the outcome was kept beside the quote.
 
 ## Re-plan triggers
 

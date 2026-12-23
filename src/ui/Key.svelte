@@ -12,7 +12,9 @@
   ];
   const lines: [string, string, string][] = [
     ['calls', '', 'Calls'],
-    ['memory', '0.1 5', 'Reads or changes'],
+    ['memory', '0.1 5', 'Reads memory'],
+    ['memory', '7 5 0.1 5', 'Changes memory'],
+    ['value', '0.1 9', 'A value you follow'],
     ['types', '8 4', 'Uses its type, or imports it'],
     ['extends', 'double', 'Extends'],
   ];
@@ -25,10 +27,10 @@
     {/each}
   </ul>
   <ul>
-    {#each lines as [id, dash, name] (id)}
+    {#each lines as [id, dash, name] (name)}
       <li>
         <svg viewBox="0 0 34 10" width="34" height="10" aria-hidden="true">
-          {#if dash === 'double'}<path d="M1 3h32M1 7h32" />{:else}<path d="M1 5h32" stroke-dasharray={dash} class={id} />{/if}
+          {#if id === 'value'}<path d="M1 5h32" class="followed" /><path d="M5 5h28" stroke-dasharray={dash} class={id} />{:else if dash === 'double'}<path d="M1 3h32M1 7h32" />{:else}<path d="M1 5h32" stroke-dasharray={dash} class={id} />{/if}
         </svg>{name}
       </li>
     {/each}
@@ -78,7 +80,13 @@
     stroke-width: 1.4;
   }
 
-  .memory {
+  .followed,
+  .value {
+    stroke: var(--relies);
+  }
+
+  .memory,
+  .value {
     stroke-width: 2.6;
     stroke-linecap: round;
   }

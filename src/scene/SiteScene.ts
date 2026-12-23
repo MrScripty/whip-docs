@@ -22,6 +22,7 @@ import {
 
 import type { Node, Project } from '../project/Project.ts';
 import type { EdgeKind } from '../wire/EdgeKind.ts';
+import type { Kind } from '../wire/Kind.ts';
 import type { Patch } from '../wire/Patch.ts';
 import type { Step } from '../wire/Step.ts';
 import type { StepKind } from '../wire/StepKind.ts';
@@ -92,10 +93,13 @@ interface Inside {
   pulls: Pull[];
 }
 
+/** Places that hold so much that one kind of relation says little about them. */
+const BROAD: ReadonlySet<Kind> = new Set<Kind>(['directory', 'file', 'module']);
+
 const PATTERN: Record<EdgeKind, Pattern> = {
   call: 'solid',
   read: 'dots',
-  write: 'dots',
+  write: 'strokes',
   type: 'dashes',
   import: 'dashes',
   inherit: 'double',
@@ -978,13 +982,15 @@ export class SiteScene {
       if (!from || !to) return [];
       const strength = Math.min(1, 0.35 + Math.log2(bundle.count + 1) / 6);
       const outward = bundle.side === 'relies' || bundle.side === 'used';
-      const quiet = bundle.side === 'rest' ? rest * (0.4 + 0.6 * strength) : 0.3 * strength;
+      // Between small parts, or whole files, a pattern is only noise. From near by it tells the kinds apart.
+      const near = [from, to].every((end) => !BROAD.has(project.nodes.get(end.id)?.kind ?? 'file') && end.r * this.scaleAt(end.x, end.y, end.z) > 20);
+      const quiet = bundle.side === 'rest' ? rest * (0.4 + 0.6 * strength) : near ? 0.75 : 0.3 * strength;
       return [{
         ...this.span(from, to),
-        width: outward ? 1.1 + strength * 1.7 : 0.55 + strength * 0.9,
+        width: outward ? 1.1 + strength * 1.7 : (0.55 + strength * 0.9) * (near && PATTERN[bundle.kind] !== 'solid' ? 1.7 : 1),
         color: color[bundle.side],
         alpha: (outward ? 0.4 + 0.55 * strength : quiet) * (bundle.exact ? 1 : 0.5),
-        pattern: outward ? PATTERN[bundle.kind] : 'solid',
+        pattern: outward || near ? PATTERN[bundle.kind] : 'solid',
       }];
     });
     return [...threads, ...this.consequences(project), ...this.valueThreads()];
