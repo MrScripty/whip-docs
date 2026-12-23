@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
+  import { connections, contents } from '../project/connections.ts';
+  import { reached } from '../project/words.ts';
   import { SiteScene, type Beyond } from '../scene/SiteScene.ts';
   import type { Session } from './session.svelte.ts';
 
   let { session, inset, ready, unable }: { session: Session; inset: number; ready: (scene: SiteScene) => void; unable: () => void } = $props();
 
   let host: HTMLDivElement;
+  let walk: HTMLDivElement;
   let canvas: HTMLCanvasElement;
   let names: HTMLCanvasElement;
   let beyond = $state<Beyond>({ left: 0, right: 0, top: 0, bottom: 0 });
@@ -20,6 +23,7 @@
         pickNote: (id) => session.read(id),
         pickValue: (step) => void session.follow(step, 'origin'),
         hover: () => {},
+        wantFile: (id) => session.near(id),
         wantInside: async (id) => {
           const node = session.project?.nodes.get(id);
           const trace = node && (await session.inside(node.key));
@@ -86,6 +90,27 @@
   });
   $effect(() => scene?.showTrace(session.followed?.trace ?? null));
 
+  /** Where the keys have led: the selection, or the project itself. */
+  const at = $derived(session.selection ?? session.project?.top);
+  const here = $derived.by(() => {
+    void session.revision;
+    const { project } = session;
+    if (!project || !at) return '';
+    const { id, kind } = at;
+    const { used, relies } = connections(project, id);
+    const notes = session.notes.filter(({ on }) => on.includes(id)).length;
+    const inside = kind === 'function' || kind === 'method' ? '' : contents(project, id);
+    return reached(at, { inside, used: used.length, relies: relies.length, notes });
+  });
+
+  // A search or a button that led here is gone now. The keys go on from the part that was reached.
+  $effect(() => {
+    void at?.id;
+    void tick().then(() => {
+      if (document.activeElement === document.body && walk?.isConnected) walk.focus({ preventScroll: true });
+    });
+  });
+
   function key(event: KeyboardEvent): void {
     if (!scene || event.ctrlKey || event.metaKey || event.altKey) return;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -105,21 +130,29 @@
   }
 </script>
 
-<!-- The model is one control: arrow keys walk it, as they do in a map. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-<div
-  class="model"
-  bind:this={host}
-  tabindex="0"
-  role="application"
-  aria-label="Model of the project"
-  aria-describedby="model-help"
-  onkeydown={key}
->
-  <canvas bind:this={canvas}></canvas>
+<!-- The model is one control: arrow keys walk it, as they do in a map. It is only drawn, so
+     the tree beside it holds the part that was reached, for those who hear it. -->
+<div class="model" bind:this={host}>
+  <div
+    class="walk"
+    bind:this={walk}
+    tabindex="0"
+    role="tree"
+    aria-label="Model of the project"
+    aria-describedby="model-help"
+    aria-activedescendant={at ? `part-${at.id}` : undefined}
+    onkeydown={key}
+  >
+    {#if at}
+      {#key at.id}
+        <div role="treeitem" id="part-{at.id}" aria-selected={at === session.selection} aria-level={session.path.length} aria-label={here}></div>
+      {/key}
+    {/if}
+  </div>
+  <canvas bind:this={canvas} onpointerdown={() => walk.focus({ preventScroll: true })}></canvas>
   <canvas class="names" bind:this={names} aria-hidden="true"></canvas>
   <p id="model-help" class="unseen">
-    Arrow keys move between neighbouring parts, Enter goes inside, Escape goes back out. Plus and minus zoom, zero shows the whole project. The outline lists the same parts as text.
+    Arrow keys move between parts, Enter goes inside, Escape goes back out. The outline lists the same parts as text.
   </p>
   {#each ['left', 'right', 'top', 'bottom'] as const as side (side)}
     <div class="beyond {side}" style:opacity={beyond[side] * 0.4} style:right={side === 'right' ? `${inset * 100}%` : null}></div>
@@ -140,7 +173,7 @@
     cursor: grab;
   }
 
-  .model:focus-visible::after {
+  .walk:focus-visible::after {
     content: '';
     position: absolute;
     inset: 3px;
@@ -148,7 +181,11 @@
     pointer-events: none;
   }
 
-  .model:focus-visible {
+  .walk {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
     outline: 0;
   }
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Node } from '../project/Project.ts';
+  import { plain } from '../project/words.ts';
   import type { Run } from '../wire/Run.ts';
   import type { Session } from './session.svelte.ts';
 
@@ -37,7 +38,7 @@
       {/if}
     </p>
     {#if run.trouble}<p class="trouble">{run.trouble}</p>{/if}
-    {#if run.said}<p class="said">{run.said}</p>{/if}
+    {#if run.said}<p class="said">{plain(run.said)}</p>{/if}
     <p class="actions">
       {#if run.status === null}
         <label><input type="checkbox" bind:checked={session.following} />Follow it</label>

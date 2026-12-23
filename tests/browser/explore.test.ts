@@ -79,17 +79,32 @@ export function withTax(price: number): number {
 
 test('can be walked by keyboard, in the model and as text', async () => {
   const { page } = shown;
-  await page.getByRole('application').focus();
+  await page.getByRole('tree', { name: 'Model of the project' }).focus();
   await page.keyboard.press('Escape');
   await about('prices.ts').waitFor();
+  // Somebody who cannot see the model hears where the keys lead.
+  await page.getByRole('treeitem', { name: /^prices.ts, file in src/ }).waitFor({ state: 'attached' });
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Outline' }).click();
-  const tree = page.getByRole('tree');
+  const tree = page.getByRole('tree', { name: 'Outline of the project' });
   await tree.getByRole('treeitem', { name: /^prices.ts/ }).focus();
   await page.keyboard.press('ArrowDown');
   await about('PRICES').waitFor();
   await page.keyboard.press('ArrowLeft');
   await about('prices.ts').waitFor();
+});
+
+test('the keys go on from what was found', async () => {
+  const { page } = shown;
+  const reached = (name: RegExp) => page.getByRole('tree', { name: 'Model of the project' }).getByRole('treeitem', { name });
+  await find('totalOf');
+  await reached(/^totalOf, function in src.orders.ts, .*used by 1 part/).waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Model of the project');
+  await about('totalOf').getByRole('button', { name: /priceOf calls/ }).press('Enter');
+  await reached(/^priceOf/).waitFor({ state: 'attached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Model of the project');
+  await page.keyboard.press('Escape');
+  await reached(/^prices.ts, file/).waitFor({ state: 'attached' });
 });
 
 test('nothing went wrong on the way', () => assert.deepEqual(shown.complaints, []));

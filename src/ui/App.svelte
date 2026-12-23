@@ -26,6 +26,14 @@
   let finder = $state<Finder>();
   const inset = $derived(session.selection ? Math.min(0.6, PANEL / width) : 0);
 
+  /** Files that are shown but not read yet. */
+  const left = $derived.by(() => {
+    void session.revision;
+    let count = 0;
+    for (const node of session.project?.nodes.values() ?? []) if (node.unread === 'later') count += 1;
+    return count;
+  });
+
   onMount(() => {
     let stop = () => {};
     let gone = false;
@@ -104,9 +112,10 @@
   {/if}
 
   <footer style:margin-right="{session.selection ? PANEL : 0}px">
-    <p role="status" class={{ unseen: !session.trouble && !session.truncated }}>
+    <p role="status" class={{ unseen: !session.trouble && !session.truncated && left === 0 }}>
       {#if session.trouble}{session.trouble}
       {:else if session.truncated}This project is very large, so only its first files are shown.
+      {:else if left > 0}{left.toLocaleString('en')} paler files are read when you come near them.
       {/if}
     </p>
     {#if session.project}

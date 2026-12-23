@@ -45,6 +45,8 @@ export interface SceneCallbacks {
   pickNote(id: string): void;
   /** A function is large enough to look into. */
   wantInside(id: number): void;
+  /** A file that was left unread is near enough to show what is in it. */
+  wantFile(id: number): void;
   /** Which edges of the view have work beyond them. */
   beyond(sides: Beyond): void;
 }
@@ -144,6 +146,8 @@ export class SiteScene {
   /** Places on the ground, moving towards where the layout wants them. */
   private readonly places = new Map<number, Spot>();
   private settling = 0;
+  /** What the view stays with while the ground around it is rearranged. */
+  private held: number | null = null;
   private palette: Palette = LIGHT;
   private look: Look = { x: 0, y: 0, z: 0, distance: 100, pitch: 1.02, turn: 0 };
   private flight: { from: Look; to: Look; start: number; time: number } | null = null;
@@ -254,8 +258,9 @@ export class SiteScene {
       }
     }
     if (this.selected !== null && !this.project.nodes.has(this.selected)) this.select(null);
+    this.held = this.selected ?? this.under(0, 0)?.id ?? null;
     this.settling = this.still ? 1 : 0;
-    if (this.still) this.takePlaces(1);
+    if (this.still) this.rearrange(1);
     this.noteChanges();
     this.aim();
     this.redraw();
@@ -272,6 +277,7 @@ export class SiteScene {
     this.leave(patch.gone);
     this.insides.clear();
     this.asked.clear();
+    this.held = null;
     this.settling = 0;
     if (this.still) this.takePlaces(1);
     this.noteChanges();
@@ -413,10 +419,14 @@ export class SiteScene {
   flyTo(id: number): void {
     const place = this.absolute(id);
     if (!place) return;
+    // Aimed at where it stands now; while it still moves, the view moves with it.
+    Object.assign(place, this.standing(id));
+    this.held = id;
     this.fly(frame(this.look, [{ ...place, r: Math.max(place.r * 1.6, 3.2) }], this.width / this.height, this.margins()));
   }
 
   whole(): void {
+    this.held = null;
     this.fly(this.wholeLook());
   }
 
@@ -538,6 +548,32 @@ export class SiteScene {
     return { x, y, z, r: own.r };
   }
 
+  /** Moves everything towards its place, and the view with the part that it is held by. */
+  private rearrange(share: number): boolean {
+    const before = this.standing(this.held);
+    const moving = this.takePlaces(share);
+    const after = this.standing(this.held);
+    if (!before || !after) return moving;
+    const [dx, dz] = [after.x - before.x, after.z - before.z];
+    const along = (look: Look): Look => ({ ...look, x: look.x + dx, z: look.z + dz });
+    this.look = along(this.look);
+    if (this.flight) this.flight = { ...this.flight, from: along(this.flight.from), to: along(this.flight.to) };
+    return moving;
+  }
+
+  /** Where a part stands at this moment. */
+  private standing(id: number | null): { x: number; z: number } | null {
+    if (id === null || !this.project?.nodes.has(id)) return null;
+    const at = { x: 0, z: 0 };
+    for (const node of this.project.path(id)) {
+      if (node.parent === null) continue;
+      const place = this.places.get(node.id);
+      at.x += place?.x ?? 0;
+      at.z += place?.z ?? 0;
+    }
+    return at;
+  }
+
   private takePlaces(share: number): boolean {
     let moving = false;
     for (const [id, want] of this.layout.spots) {
@@ -636,7 +672,7 @@ export class SiteScene {
     }
     const share = this.still ? 1 : 1 - Math.exp(-passed / 130);
     if (this.settling < 1) {
-      if (this.takePlaces(share)) moving = true;
+      if (this.rearrange(share)) moving = true;
       else this.settling = 1;
     }
     this.setCamera();
@@ -771,6 +807,10 @@ export class SiteScene {
 
   private wantsOpen(project: Project, node: Node, children: number, pixels: number): number {
     const callable = node.kind === 'function' || node.kind === 'method';
+    if (node.unread === 'later' && pixels > 22 && !this.asked.has(node.id)) {
+      this.asked.add(node.id);
+      this.callbacks.wantFile(node.id);
+    }
     if (children === 0 && !callable) return 0;
     const chosen = this.selected !== null && project.contains(node.id, this.selected);
     const ramp = (low: number, high: number) => Math.min(1, Math.max(0, (pixels - low) / (high - low)));
@@ -809,6 +849,8 @@ export class SiteScene {
     const callable = node.kind === 'function' || node.kind === 'method';
     // An opened function shows a lighter floor, so what is inside stands off it.
     if (callable && open > 0) this.color.lerp(this.mixed.set(palette.file), open * 0.62);
+    // A closed file is part of the ground until something is known about it.
+    if (node.unread) this.color.lerp(this.mixed.set(palette.ground), 0.55);
     const at = this.warm.get(node.id);
     if (at !== undefined) {
       const heat = Math.max(0, 1 - (performance.now() - at) / WARM);
