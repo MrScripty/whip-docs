@@ -23,6 +23,7 @@ const FOREIGN: &[&str] = &[
     "vendor",
     "third_party",
     "venv",
+    "site-packages",
     "__pycache__",
     "zig-cache",
     "zig-out",
