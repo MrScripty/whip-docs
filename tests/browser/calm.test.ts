@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 
 import { Folder, show, type Shown } from './bridge.ts';
 
-/** The principles of Calm Technology, as far as a running program can show them. */
+/** The principles of Calm Technology, as the running program shows them. The plan lists which test is for which. */
 
 const folder = new Folder();
 let shown: Shown;
@@ -27,7 +27,7 @@ export class Counter extends Base {
   });
   folder.git('init', '-q', '-b', 'main');
   folder.commit('feat: a counter');
-  shown = await show(folder);
+  shown = await show(folder, undefined, true);
   shown.page.on('request', (request) => asked.push(request.url()));
   await shown.page.reload();
   await shown.page.getByRole('button', { name: 'Open a folder' }).click();
@@ -64,6 +64,10 @@ const drawings = async (meanwhile: () => Promise<unknown>) => {
   await meanwhile();
   return shown.page.evaluate(() => (globalThis as unknown as { drawings: number }).drawings);
 };
+/** What the drawing itself holds, where that cannot be told from the page. */
+const drawn = <T>(read: (scene: { warm: Map<number, number>; project: { find(key: string): { id: number } } }) => T) =>
+  shown.page.evaluate(`(${read.toString()})(globalThis.whipScene)`) as Promise<T>;
+const edges = () => shown.page.locator('.beyond').evaluateAll((sides) => sides.map((side) => Number((side as HTMLElement).style.opacity)));
 const quiet = () => shown.page.waitForTimeout(1500);
 
 test('every kind of connection is told apart, in the model and in words', async () => {
@@ -83,6 +87,12 @@ test('every kind of connection is told apart, in the model and in words', async 
   await shown.page.getByRole('button', { name: 'Key' }).click();
 });
 
+test('a panel is there only while something is selected', async () => {
+  assert.equal(await shown.page.getByRole('complementary').count(), 1);
+  await shown.page.getByRole('complementary').getByRole('button', { name: 'Close' }).click();
+  assert.equal(await shown.page.getByRole('complementary').count(), 0);
+});
+
 test('it is still while nothing happens', async () => {
   await quiet();
   assert.equal(await drawings(quiet), 0);
@@ -95,18 +105,30 @@ test('a change elsewhere is shown, and takes no attention', async () => {
   await quiet();
   const focus = () => page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80));
   const before = await focus();
-  const drawn = await drawings(async () => {
+  const times = await drawings(async () => {
     folder.write({ 'src/far.ts': 'export function far(): number {\n  return 2;\n}\n' });
     await page.waitForTimeout(2500);
   });
-  assert.ok(drawn > 0);
+  assert.ok(times > 0);
+  // The model shows it on the part itself.
+  assert.ok(await drawn((scene) => scene.warm.has(scene.project.find('src/far.ts').id)));
   assert.equal(await focus(), before);
   assert.ok(await about('twice').isVisible());
   // It is told at the edge of the view that it lies beyond, and in no words.
-  const edges = await page.locator('.beyond').evaluateAll((sides) => sides.map((side) => Number(side.style.opacity)));
-  assert.ok(edges.some((warmth) => warmth > 0), String(edges));
+  assert.ok((await edges()).some((warmth) => warmth > 0));
   assert.equal((await page.getByRole('status').allInnerTexts()).join('').trim(), '');
   assert.equal(await page.locator('dialog, [role=dialog], [role=alertdialog], [role=alert], [aria-live=assertive], audio').count(), 0);
+});
+
+test('what was noticed fades by itself', async () => {
+  // As if a minute and a half had passed.
+  await drawn((scene) => {
+    for (const [id, at] of scene.warm) scene.warm.set(id, at - 90_000);
+  });
+  await shown.page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('.beyond')].every((side) => Number(side.style.opacity) === 0));
+  assert.equal(await drawn((scene) => scene.warm.size), 0);
+  await quiet();
+  assert.equal(await drawings(quiet), 0);
 });
 
 test('looking leaves nothing behind', async () => {
@@ -125,6 +147,22 @@ test('the reasons are in the words of a person, to the letter', async () => {
   assert.equal(kept.text, words);
   // Nothing else in it could be taken for a reason.
   assert.deepEqual(Object.keys(kept).sort(), ['about', 'at', 'head', 'heard', 'kind', 'text', 'version']);
+});
+
+test('it still works without any agent', async () => {
+  await about('twice').getByLabel('What should change here, and why?').fill('It should');
+  await about('twice').getByRole('button', { name: 'Save it', exact: true }).waitFor();
+  assert.equal(await shown.page.getByRole('button', { name: /^Ask / }).count(), 0);
+  await about('twice').getByLabel('What should change here, and why?').fill('');
+});
+
+test('a file that is broken for a while stays, and says so', async () => {
+  folder.write({ 'src/far.ts': 'export function near(): number { return 3; }\nexport function far(: number {{{\n' });
+  await find('far.ts');
+  await about('far.ts').getByText('Part of it could not be read').waitFor();
+  await about('far.ts').getByText(/1 function|2 functions/).waitFor();
+  folder.write({ 'src/far.ts': 'export function far(): number {\n  return 2;\n}\n' });
+  await about('far.ts').getByText('Part of it could not be read').waitFor({ state: 'detached' });
 });
 
 test('nothing leaves this computer', () => {
