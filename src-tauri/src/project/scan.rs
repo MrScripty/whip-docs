@@ -91,6 +91,13 @@ pub fn scan(root: &ValidatedRepoPath) -> Scan {
     let dialect = header_dialect(scan.files.iter().map(|(_, d)| *d));
     scan.files
         .extend(headers.into_iter().map(|path| (path, dialect)));
+    let own = [".whip", crate::words::FOLDER];
+    let is_folder = |path: &&str| {
+        let about = root.as_path().join(path).symlink_metadata();
+        about.is_ok_and(|m| m.is_dir())
+    };
+    scan.folders
+        .extend(own.iter().copied().filter(is_folder).map(str::to_owned));
     scan.files.sort();
     scan.folders.sort();
     scan.manifests.npm.sort();

@@ -2,10 +2,13 @@ import {
   AmbientLight,
   Color,
   DirectionalLight,
+  DoubleSide,
   HemisphereLight,
   InstancedMesh,
+  type Material,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshLambertMaterial,
   PCFShadowMap,
   PerspectiveCamera,
@@ -33,20 +36,32 @@ import { Web, type Bundle, type Side } from './web.ts';
 
 export interface SceneCallbacks {
   /** Something was chosen, or nothing by choosing the ground. */
-  pick(id: number | null): void;
+  pick(id: number | null, more: boolean): void;
   /** One value inside the opened function was chosen. */
   pickValue(step: Step): void;
   hover(id: number | null): void;
+  /** A note was chosen. */
+  pickNote(id: string): void;
   /** A function is large enough to look into. */
   wantInside(id: number): void;
   /** Which edges of the view have work beyond them. */
   beyond(sides: Beyond): void;
 }
 
+/** Words that belong to some parts. */
+export interface Pinned {
+  id: string;
+  text: string;
+  on: readonly number[];
+  /** Parts that were changed because of them. */
+  changed: readonly number[];
+}
+
 export interface Beyond { left: number; right: number; top: number; bottom: number }
 
 /** Where something was drawn, so that threads, names and the pointer can find it. */
-interface Drawn {
+/** Where a thread can end. */
+interface End {
   id: number;
   x: number;
   /** Height of its top. */
@@ -56,6 +71,11 @@ interface Drawn {
   open: boolean;
   focus: number;
   depth: number;
+}
+
+interface Drawn extends End {
+  shape: Shape;
+  base: number;
 }
 
 interface Inside {
@@ -83,6 +103,8 @@ const STEP_SHAPE: Record<StepKind, Shape> = {
   value: 'peg',
 };
 
+/** How long something that is gone takes to leave, in milliseconds. */
+const LEAVE = 650;
 /** How long a touched part stays warm, in milliseconds. */
 const WARM = 90_000;
 const RESTING_THREADS = 260;
@@ -118,18 +140,25 @@ export class SiteScene {
   private height = 1;
   private ratio = 1;
   private inset = 0;
-  private foot = 60;
+  private readonly foot = 96;
   private frameWanted = 0;
   private lastFrame = 0;
   private still = false;
 
   private selected: number | null = null;
+  private also: readonly number[] = [];
+  private pinned = new Map<number, Pinned[]>();
+  private notes: { id: string; x: number; y: number; r: number }[] = [];
+  private reading: Pinned | null = null;
+  /** Places at the present, kept while another moment is shown. */
+  private home: Layout | null = null;
   private hovered: number | null = null;
   /** 0 for the background, 1 for what matters now. Eases towards its target. */
   private readonly focus = new Map<number, number>();
   private focusTarget: Map<number, number> | null = null;
   private readonly openness = new Map<number, number>();
   private readonly warm = new Map<number, number>();
+  private leaving: (Drawn & { at: number })[] = [];
   private readonly changedInside = new Set<number>();
   private readonly insides = new Map<number, Inside>();
   private readonly asked = new Set<number>();
@@ -143,6 +172,7 @@ export class SiteScene {
   private values: { step: Step; x: number; y: number; z: number; r: number; within: number }[] = [];
   private names: Label[] = [];
   private readonly matrix = new Matrix4();
+  private readonly turned = new Matrix4();
   private readonly color = new Color();
   private readonly mixed = new Color();
   private readonly point = new Vector3();
@@ -167,7 +197,7 @@ export class SiteScene {
     this.scene.add(this.sun, this.sun.target, this.sky, this.fill, this.floor, this.threads.mesh);
     this.listen();
     this.setTheme(false);
-    void document.fonts?.ready.then(() => { this.labels.forget(); this.redraw(); });
+    document.fonts.addEventListener('loadingdone', this.fontsCame);
   }
 
   // What to show ----------------------------------------------------------------
@@ -180,6 +210,10 @@ export class SiteScene {
     for (const map of [this.places, this.openness, this.focus, this.warm, this.insides]) map.clear();
     this.asked.clear();
     this.selected = null;
+    this.also = [];
+    this.home = null;
+    this.pinned = new Map();
+    this.reading = null;
     this.hovered = null;
     this.trace = null;
     this.focusTarget = null;
@@ -194,12 +228,7 @@ export class SiteScene {
     if (!this.project) return;
     this.layout.update(this.project);
     this.forgetRelations();
-    for (const id of patch.gone) {
-      this.places.delete(id);
-      this.focus.delete(id);
-      this.openness.delete(id);
-      this.warm.delete(id);
-    }
+    this.leave(patch.gone);
     const now = performance.now();
     for (const id of patch.touched) this.warm.set(id, now);
     // What is inside a changed function may be different now.
@@ -217,6 +246,63 @@ export class SiteScene {
     this.aim();
     this.redraw();
   }
+
+  /** Shows another moment. Everything keeps the place it has at the present. */
+  travel(patch: Patch, home: boolean): void {
+    if (!this.project) return;
+    this.home ??= this.layout.copy();
+    this.layout = this.home.copy();
+    if (home) this.home = null;
+    this.layout.update(this.project);
+    this.forgetRelations();
+    this.leave(patch.gone);
+    this.insides.clear();
+    this.asked.clear();
+    this.settling = 0;
+    if (this.still) this.takePlaces(1);
+    this.noteChanges();
+    this.aim();
+    this.redraw();
+  }
+
+  /** Pins words to the parts they are about. */
+  pin(words: readonly Pinned[], reading: string | null): void {
+    this.pinned = new Map();
+    for (const word of words) for (const id of word.on) this.pinned.set(id, [...(this.pinned.get(id) ?? []), word]);
+    this.reading = words.find(({ id }) => id === reading) ?? null;
+    this.aim();
+    this.redraw();
+  }
+
+  choose(also: readonly number[]): void {
+    this.also = also;
+    this.aim();
+    this.redraw();
+  }
+
+  /** What is gone sinks into the ground in red, so that one sees it go. */
+  private leave(gone: readonly number[]): void {
+    const at = performance.now();
+    for (const id of gone) {
+      const drawn = this.drawn.get(id);
+      if (drawn && !this.still) this.leaving.push({ ...drawn, at });
+      for (const map of [this.places, this.focus, this.openness, this.warm]) map.delete(id);
+    }
+  }
+
+  private sink(now: number): boolean {
+    this.leaving = this.leaving.filter(({ at }) => now - at < LEAVE);
+    for (const { shape, x, y, base, z, r, at } of this.leaving) {
+      const left = 1 - (now - at) / LEAVE;
+      this.put(shape, x, base, z, r * (0.6 + 0.4 * left), Math.max(0.02, (y - base) * left), this.palette.red);
+    }
+    return this.leaving.length > 0;
+  }
+
+  private readonly fontsCame = (): void => {
+    this.labels.forget();
+    this.redraw();
+  };
 
   private forgetRelations(): void {
     this.web = null;
@@ -339,6 +425,7 @@ export class SiteScene {
   }
 
   dispose(): void {
+    document.fonts.removeEventListener('loadingdone', this.fontsCame);
     cancelAnimationFrame(this.frameWanted);
     for (const stop of this.stop) stop();
     for (const pile of this.meshes.values()) pile.dispose();
@@ -447,6 +534,10 @@ export class SiteScene {
         }
       }
     } else if (this.selected !== null) {
+      for (const id of [...this.also, ...(this.reading?.changed ?? [])]) {
+        for (const around of project.path(id)) raise(around.id, 0.72);
+        for (const inner of project.within(id)) raise(inner, 1);
+      }
       for (const around of project.path(this.selected)) raise(around.id, 0.72);
       for (const inner of project.within(this.selected)) {
         raise(inner, 1);
@@ -507,8 +598,10 @@ export class SiteScene {
     this.drawnSum = 0;
     this.values = [];
     this.names = [];
+    this.notes = [];
     if (project) {
       for (const id of project.children(project.top.id)) moving = this.stand(project, id, 0, 0, 0, 1, 1, share, this.palette.ground) || moving;
+      moving = this.sink(now) || moving;
       moving = this.regroup(project, now) || moving;
       const threads = this.weave(project);
       this.threadCount = threads.length;
@@ -617,7 +710,8 @@ export class SiteScene {
     this.put(shape, x, base, z, r, height, body);
     this.rim(node, shape, x, base, z, r, height, perUnit, focus.value);
     this.drawnSum = (this.drawnSum * 31 + id) | 0;
-    this.drawn.set(id, { id, x, y: top, z, r, open: open > 0.45, focus: focus.value, depth });
+    this.drawn.set(id, { id, shape, x, y: top, base, z, r, open: open > 0.45, focus: focus.value, depth });
+    if (this.pinned.has(id)) this.stick(id, x, top, z, r, perUnit, focus.value);
     this.nameIt(node, x, top, z, r, pixels, open, focus.value, children.length, open > 0.45 || shape === 'plate' ? body : under);
 
     if (open > 0.03) {
@@ -672,7 +766,7 @@ export class SiteScene {
       const heat = Math.max(0, 1 - (performance.now() - at) / WARM);
       this.color.lerp(this.mixed.set(palette.red), heat ** 1.6 * (open > 0.5 ? 0.16 : 0.62));
     } else if (node.change && open < 0.5) {
-      this.color.lerp(this.mixed.set(palette.red), 0.2);
+      this.color.lerp(this.mixed.set(palette.changed), node.kind === 'data' ? 0.72 : 0.5);
     }
     if (focus < 1) this.color.lerp(this.mixed.set(under), (1 - focus) * 0.78);
     if (node.id === this.hovered) this.color.lerp(this.mixed.set(palette.ink), 0.07);
@@ -681,7 +775,7 @@ export class SiteScene {
 
   /** A line around a part: ink when chosen, red pencil when changed. */
   private rim(node: Node, shape: Shape, x: number, base: number, z: number, r: number, height: number, perUnit: number, focus: number): void {
-    const chosen = node.id === this.selected;
+    const chosen = node.id === this.selected || this.also.includes(node.id);
     // Around something entirely new one line is enough.
     const around = node.parent === null ? undefined : this.project?.nodes.get(node.parent);
     const change = around?.change === 'added' ? null : node.change;
@@ -691,6 +785,44 @@ export class SiteScene {
     this.color.set(chosen ? this.palette.ink : this.palette.red);
     if (!chosen) this.color.lerp(this.mixed.set(this.palette.ground), 1 - focus * (change ? 0.95 : 0.6));
     this.put(shape, x, base, z, r + width, height * 0.42, `#${this.color.getHexString()}`);
+  }
+
+  /** Words stand on a pin at the edge of what they are about, always large enough to notice. */
+  private stick(id: number, x: number, top: number, z: number, r: number, perUnit: number, focus: number): void {
+    const words = this.pinned.get(id) ?? [];
+    const size = Math.min(Math.max(r * 0.2, 9 / perUnit), 17 / perUnit);
+    const [c, s] = [Math.cos(this.look.turn), Math.sin(this.look.turn)];
+    // To the right and a little to the front, as seen from here.
+    const [px, pz] = [x + (c * 0.78 + s * 0.45) * r, z + (-s * 0.78 + c * 0.45) * r];
+    const pin = size * 2.1;
+    this.put('peg', px, top, pz, size * 0.09, pin + size, this.palette.pencil);
+    const mix = (color: string) => `#${this.color.set(color).lerp(this.mixed.set(this.palette.ground), (1 - focus) * 0.6).getHexString()}`;
+    const shown = words.slice(-4);
+    shown.forEach((_, at) => {
+      const back = (shown.length - 1 - at) * size * 0.34;
+      this.turned.makeRotationY(this.look.turn).scale(this.point.set(size, size * 1.45, size));
+      this.turned.setPosition(px + (c * 0.5 - s) * back, top + pin + back * 0.5, pz + (-s * 0.5 - c) * back);
+      this.meshes.get('sheet')?.add(this.turned, this.color.set(mix(this.palette.paper)));
+    });
+    const screen = this.project2(px, top + pin + size * 0.7, pz);
+    const last = words.at(-1);
+    if (screen.behind || !last) return;
+    const own = words.find((word) => word === this.reading) ?? last;
+    this.notes.push({ id: own.id, x: screen.x, y: screen.y, r: Math.max(12, size * perUnit * 1.2) });
+    // Read where one looks: on what is chosen, or once it fills enough of the view.
+    if (own === this.reading || id === this.selected || (r * perUnit > 150 && focus > 0.6)) {
+      this.names.push({
+        text: own.text,
+        x: Math.min(screen.x - size * perUnit, this.width * (1 - this.inset) - 245),
+        y: screen.y - size * perUnit * 0.9,
+        rank: 9_500 + (own === this.reading ? 1000 : 0),
+        style: 'words',
+        color: '#2b2508',
+        halo: this.palette.ground,
+        paper: this.palette.paper,
+        alpha: 1,
+      });
+    }
   }
 
   private put(shape: Shape, x: number, y: number, z: number, r: number, height: number, color: string): void {
@@ -811,10 +943,24 @@ export class SiteScene {
         pattern: outward ? PATTERN[bundle.kind] : 'solid',
       }];
     });
-    return [...threads, ...this.valueThreads()];
+    return [...threads, ...this.consequences(project), ...this.valueThreads()];
   }
 
-  private span(from: Drawn, to: Drawn): Pick<Thread, 'from' | 'to' | 'lift'> {
+  /** From words to what was changed because of them. */
+  private consequences(project: Project): Thread[] {
+    const { reading } = this;
+    if (!reading) return [];
+    const note = this.notes.find(({ id }) => id === reading.id);
+    const start = reading.on.map((id) => this.holder(project, id)).find((drawn) => drawn !== null);
+    if (!note || !start) return [];
+    return reading.changed.flatMap((id): Thread[] => {
+      const to = this.holder(project, id);
+      if (!to || to === start) return [];
+      return [{ ...this.span(start, to), width: 2.6, color: this.palette.consequence, alpha: 0.9, pattern: 'dots' }];
+    });
+  }
+
+  private span(from: End, to: End): Pick<Thread, 'from' | 'to' | 'lift'> {
     const [dx, dz] = [to.x - from.x, to.z - from.z];
     const distance = Math.hypot(dx, dz) || 1;
     const start = Math.min(from.r * (from.open ? 0.98 : 0.5), distance * 0.45) / distance;
@@ -854,7 +1000,7 @@ export class SiteScene {
   private traceThreads(project: Project): Thread[] {
     const trace = this.trace;
     if (!trace) return [];
-    const at = (step: Step): Drawn | null => {
+    const at = (step: Step): End | null => {
       const value = this.values.find((other) => JSON.stringify(other.step.place) === JSON.stringify(step.place));
       if (value) return { id: -1, x: value.x, y: value.y, z: value.z, r: value.r, open: false, focus: 1, depth: 0 };
       const key = step.kind === 'memory' && step.target ? step.target : step.within;
@@ -921,6 +1067,13 @@ export class SiteScene {
     return best?.step ?? null;
   }
 
+  private noteUnder(event: { clientX: number; clientY: number }): string | null {
+    const box = this.canvas.getBoundingClientRect();
+    const [x, y] = [event.clientX - box.left, event.clientY - box.top];
+    const near = this.notes.map((note) => ({ note, off: Math.hypot(note.x - x, note.y - y) / note.r }));
+    return near.filter(({ off }) => off < 1).sort((a, b) => a.off - b.off)[0]?.note.id ?? null;
+  }
+
   private listen(): void {
     const { canvas } = this;
     const on = <K extends keyof HTMLElementEventMap>(name: K, handler: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions) => {
@@ -932,7 +1085,7 @@ export class SiteScene {
       canvas.setPointerCapture(event.pointerId);
       this.flight = null;
       const at = this.toView(event);
-      held = { at, level: this.under(...at)?.y ?? 0, x: event.clientX, y: event.clientY, turning: event.button === 2 || event.ctrlKey || event.shiftKey, moved: false };
+      held = { at, level: this.under(...at)?.y ?? 0, x: event.clientX, y: event.clientY, turning: event.button === 2 || event.shiftKey, moved: false };
     });
     on('pointermove', (event) => {
       if (!held) {
@@ -956,9 +1109,11 @@ export class SiteScene {
     });
     const release = (event: PointerEvent) => {
       if (held && !held.moved && event.type === 'pointerup' && !held.turning) {
+        const note = this.noteUnder(event);
         const value = this.valueUnder(...held.at);
-        if (value) this.callbacks.pickValue(value);
-        else this.callbacks.pick(this.under(...held.at)?.id ?? null);
+        if (note !== null) this.callbacks.pickNote(note);
+        else if (value) this.callbacks.pickValue(value);
+        else this.callbacks.pick(this.under(...held.at)?.id ?? null, event.ctrlKey || event.metaKey);
       }
       held = null;
     };
@@ -1014,13 +1169,13 @@ class Pile {
 
   dispose(): void {
     this.mesh.geometry.dispose();
-    (this.mesh.material as MeshLambertMaterial).dispose();
+    (this.mesh.material as Material).dispose();
     this.mesh.dispose();
   }
 
   private make(capacity: number): InstancedMesh {
-    const flat = this.shape === 'hex' || this.shape === 'ring' || this.shape === 'gem';
-    const mesh = new InstancedMesh(geometry(this.shape), new MeshLambertMaterial({ flatShading: flat }), capacity);
+    const flat = this.shape === 'hex' || this.shape === 'ring';
+    const mesh = new InstancedMesh(geometry(this.shape), finish(flat, this.shape), capacity);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     mesh.setColorAt(0, new Color());
     mesh.castShadow = true;
@@ -1038,9 +1193,14 @@ class Pile {
     before.removeFromParent();
     this.mesh = next;
     before.geometry.dispose();
-    (before.material as MeshLambertMaterial).dispose();
+    (before.material as Material).dispose();
     before.dispose();
   }
+}
+
+/** Paper is lit from every side, or its yellow would turn to mud in the shade. */
+function finish(flat: boolean, shape: Shape): Material {
+  return shape === 'sheet' ? new MeshBasicMaterial({ side: DoubleSide }) : new MeshLambertMaterial({ flatShading: flat });
 }
 
 export function shorten(text: string, most: number): string {

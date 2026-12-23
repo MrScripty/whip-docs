@@ -2,9 +2,11 @@
 //! desktop; `main.rs` and `bin/bridge.rs` give it a window.
 pub mod flow;
 pub mod git;
+pub mod history;
 pub mod model;
 pub mod project;
 pub mod service;
 pub mod source;
 pub mod syntax;
 pub mod wire;
+pub mod words;

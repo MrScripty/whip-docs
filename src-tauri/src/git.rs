@@ -30,6 +30,26 @@ pub struct Git {
 /// A file as a commit has it: path inside the project and content identity.
 pub type Tree = Vec<(String, String)>;
 
+/// One commit on the project's own line; merged branches count as one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    pub id: String,
+    /// Milliseconds since 1970.
+    pub at: i64,
+    pub subject: String,
+    pub touches: Vec<Touch>,
+}
+
+/// What a commit did to one file. Contents are named by their Git identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Touch {
+    pub path: String,
+    /// Its earlier path when it was renamed.
+    pub was: Option<String>,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
 impl Git {
     pub fn open(root: &Path) -> Result<Self, GitError> {
         let bare = Self {
@@ -67,6 +87,31 @@ impl Git {
                 (kind == "blob" && mode != "120000").then(|| (path.to_owned(), id.to_owned()))
             })
             .collect())
+    }
+
+    /// The latest commits, newest first.
+    pub fn log(&self, most: usize) -> Result<Vec<Commit>, GitError> {
+        let most = format!("-n{most}");
+        let output = self.run(
+            &[
+                "log",
+                &most,
+                "--first-parent",
+                "--diff-merges=first-parent",
+                "--format=%x01%H%x00%ct%x00%s",
+                "--raw",
+                "--no-abbrev",
+                "-M",
+                "-z",
+                "--relative",
+                "--root",
+                "--",
+                ".",
+            ],
+            None,
+        )?;
+        let commits = output.split(|b| *b == 1).skip(1);
+        Ok(commits.filter_map(commit).collect())
     }
 
     /// Files that differ from the last commit, tracked or not.
@@ -176,6 +221,43 @@ impl Git {
             Err(GitError::NoHistory)
         }
     }
+}
+
+fn commit(text: &[u8]) -> Option<Commit> {
+    let mut parts = text.split(|b| *b == 0).map(String::from_utf8_lossy);
+    let id = parts.next()?.into_owned();
+    let at = parts.next()?.parse::<i64>().ok()? * 1000;
+    let subject = parts.next()?.trim_end().to_owned();
+    let mut touches = Vec::new();
+    while let Some(about) = parts.next() {
+        // :100644 100644 <old> <new> M
+        let Some((_, about)) = about.split_once(':') else {
+            continue;
+        };
+        let fields: Vec<&str> = about.split(' ').collect();
+        let [_, _, old, new, status] = fields[..] else {
+            continue;
+        };
+        let exists = |id: &str| id.bytes().any(|b| b != b'0').then(|| id.to_owned());
+        let first = parts.next()?.into_owned();
+        let (path, was) = if status.starts_with('R') {
+            (parts.next()?.into_owned(), Some(first))
+        } else {
+            (first, None)
+        };
+        touches.push(Touch {
+            path,
+            was,
+            old: exists(old),
+            new: exists(new),
+        });
+    }
+    Some(Commit {
+        id,
+        at,
+        subject,
+        touches,
+    })
 }
 
 fn stop(child: &mut Child) {

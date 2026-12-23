@@ -4,6 +4,7 @@ import {
   ExtrudeGeometry,
   LatheGeometry,
   Path,
+  PlaneGeometry,
   Shape as Outline,
   Vector2,
 } from 'three';
@@ -11,9 +12,9 @@ import {
 import type { Kind } from '../wire/Kind.ts';
 
 /** One outline per kind of thing, all one unit in radius and height, standing on zero. */
-export type Shape = 'plate' | 'slab' | 'hex' | 'ring' | 'dome' | 'peg' | 'cone' | 'gem';
+export type Shape = 'plate' | 'slab' | 'hex' | 'ring' | 'dome' | 'peg' | 'cone' | 'sheet';
 
-export const SHAPES: readonly Shape[] = ['plate', 'slab', 'hex', 'ring', 'dome', 'peg', 'cone', 'gem'];
+export const SHAPES: readonly Shape[] = ['plate', 'slab', 'hex', 'ring', 'dome', 'peg', 'cone', 'sheet'];
 
 export function shapeOf(kind: Kind): Shape {
   switch (kind) {
@@ -44,8 +45,8 @@ export function geometry(shape: Shape): BufferGeometry {
       return lathe([[0, 1], [0.35, 0.985], [0.62, 0.93], [0.82, 0.82], [0.94, 0.66], [1, 0.45], [1, 0]], 40);
     case 'cone':
       return new ConeGeometry(1, 1, 28).translate(0, 0.5, 0);
-    case 'gem':
-      return new ConeGeometry(1, 1, 4).rotateX(Math.PI).translate(0, 0.5, 0);
+    case 'sheet':
+      return sheet();
     case 'slab':
       return extrude(squircle(0.93));
     case 'hex':
@@ -56,6 +57,15 @@ export function geometry(shape: Shape): BufferGeometry {
       return extrude(outline);
     }
   }
+}
+
+/** A sheet of paper standing up, slightly curled. One wide, three quarters high. */
+function sheet(): BufferGeometry {
+  const paper = new PlaneGeometry(2, 1, 12, 1).translate(0, 0.5, 0);
+  const at = paper.getAttribute('position');
+  for (let i = 0; i < at.count; i += 1) at.setZ(i, 0.16 * Math.cos(at.getX(i) * 1.5) - 0.1 * at.getY(i));
+  paper.computeVertexNormals();
+  return paper;
 }
 
 function lathe(points: [number, number][], segments: number): BufferGeometry {

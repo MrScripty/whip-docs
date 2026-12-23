@@ -9,6 +9,7 @@
   import Outline from './Outline.svelte';
   import Panel from './Panel.svelte';
   import { Session } from './session.svelte.ts';
+  import Timeline from './Timeline.svelte';
   import Trail from './Trail.svelte';
 
   let { link }: { link: Link } = $props();
@@ -100,7 +101,7 @@
     </section>
   {/if}
 
-  <footer>
+  <footer style:margin-right="{session.selection ? PANEL : 0}px">
     <p role="status" class={{ unseen: !session.trouble && !session.truncated }}>
       {#if session.trouble}{session.trouble}
       {:else if session.truncated}This project is very large, so only its first files are shown.
@@ -110,6 +111,7 @@
       {#if key}<div class="keyed"><Key /></div>{/if}
       <button type="button" aria-expanded={key} aria-controls="key" onclick={() => (key = !key)}>Key</button>
       <button type="button" onclick={() => session.choose()}>Open another folder</button>
+      {#if session.timeline.moments.length > 0}<Timeline {session} />{/if}
     {/if}
   </footer>
 </main>
@@ -223,9 +225,17 @@
     bottom: 12px;
     display: flex;
     gap: 24px;
-    align-items: baseline;
+    align-items: end;
     color: var(--pencil);
     pointer-events: none;
+  }
+
+  footer::before {
+    content: '';
+    position: absolute;
+    inset: -16px -20px -12px;
+    background: linear-gradient(transparent, var(--ground) 34%);
+    z-index: -1;
   }
 
   .keyed {

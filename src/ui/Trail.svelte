@@ -12,10 +12,8 @@
           type="button"
           aria-current={at === session.path.length - 1 ? 'location' : undefined}
           onclick={() => {
-            if (node.parent === null) {
-              session.select(null);
-              whole();
-            } else session.select(node.id);
+            session.select(node.id);
+            if (node.parent === null) whole();
           }}>{node.name}</button
         >
       </li>

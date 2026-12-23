@@ -77,8 +77,8 @@ watches an agent change it, and later finds their own words attached to it.
 ## Composed-design review
 
 - *Independent concerns:* reading syntax (`syntax`, `flow`), linking and tracing
-  (`model`), liveness (`workspace`), history (`history`), words (`intent`),
-  agents (`agent`), transport (`api`), drawing (`src/scene`), interface (`src/ui`).
+  (`model`), liveness (`project`), history (`history`), words (`words`),
+  agents (`agent`), transport (`service`, `wire`), drawing (`src/scene`), interface (`src/ui`).
 - *What callers know:* only durable keys and the generated contract types. The
   scene knows nodes, edges and emphasis; it knows nothing of agents or Git.
 - *Representative changes:* a new language touches `syntax` and one flow table; a
@@ -94,11 +94,16 @@ watches an agent change it, and later finds their own words attached to it.
 | --- | --- | --- |
 | 1 | Code model: durable identity, value flow, linking, trace, live workspace | `Complete` |
 | 2 | Site model: new scene and interface on the live model | `Complete` |
-| 3 | Words and time: intent in the project, history, timeline | `Active` |
-| 4 | Agents: scoped prompts, live work, hooks, Pumas | `Planned` |
+| 3 | Words and time: intent in the project, history, timeline | `Complete` |
+| 4 | Agents: scoped prompts, live work, hooks, Pumas | `Active` |
 | 5 | Finish: accessibility, scale, packaging, documentation | `Planned` |
 
-Next slice: milestone 3.
+Next slice: milestone 4.
+
+Measured on this machine, which was busy with other work: moving along the
+timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
+840 ms in a project of 1,500 files and 3,000 commits. Frames keep coming at
+17 ms (median) while it is dragged.
 
 ## Acceptance
 
@@ -110,8 +115,8 @@ Next slice: milestone 3.
 | A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |
 | A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
 | A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `pending` |
-| A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `pending` |
-| A8 | Scrubbing the timeline shows the structure and words at that time | system | `pending` |
+| A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `satisfied` (`words::tests`, `project::tests`, `tests/browser/words.test.ts`) |
+| A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
 | A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `pending` |
 | A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `pending` |
 

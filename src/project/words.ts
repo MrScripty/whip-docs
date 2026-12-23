@@ -4,7 +4,7 @@ import type { Node } from './Project.ts';
 /** What a part is, in the word its own language uses. */
 export function roleOf(node: Node): string {
   if (node.role) return node.role;
-  return node.kind === 'directory' ? 'folder' : node.kind;
+  return node.parent === null ? 'project' : node.kind === 'directory' ? 'folder' : node.kind;
 }
 
 export function lines(count: number): string {

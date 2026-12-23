@@ -169,3 +169,177 @@ fn traces_and_source_are_addressed_by_what_was_shown() {
         RefusalCode::Gone
     );
 }
+
+fn commit(folder: &Folder, message: &str) {
+    folder.git(&["add", "-A"]);
+    folder.git(&["commit", "-qm", message]);
+}
+
+fn part(project: &Project, key: &str) -> Option<wire::Node> {
+    project.scene().nodes.into_iter().find(|n| n.key == key)
+}
+
+#[test]
+fn an_earlier_moment_is_shown_with_what_it_changed_and_the_present_comes_back() {
+    let folder = Folder::new("time");
+    folder.git(&["init", "-q"]);
+    folder.write("src/a.ts", "export function a() { return 1 }\n");
+    commit(&folder, "feat: a");
+    folder.write(
+        "src/a.ts",
+        "import { b } from './b';\nexport function a() { return b() }\n",
+    );
+    folder.write("src/b.ts", "export function b() { return 2 }\n");
+    commit(&folder, "feat: b helps a");
+    folder.write("src/c.ts", "export function c() {}\n");
+    let (project, events) = folder.open();
+    let present = project.scene();
+
+    let timeline = project.timeline().unwrap();
+    let subjects: Vec<_> = timeline
+        .moments
+        .iter()
+        .map(|m| m.subject.as_str())
+        .collect();
+    assert_eq!(subjects, ["feat: b helps a", "feat: a"]);
+    assert_eq!(timeline.moments[0].files, 2);
+
+    let second = project.at(Some(&timeline.moments[0].commit)).unwrap();
+    let change = |patch: &wire::Patch, key: &str| {
+        let node = patch.nodes.iter().find(|n| n.key == key);
+        node.and_then(|n| n.change)
+    };
+    assert_eq!(change(&second, "src/a.ts#a"), Some(Change::Modified));
+    assert_eq!(change(&second, "src/b.ts#b"), Some(Change::Added));
+    assert_eq!(second.gone.len(), 2, "c.ts did not exist yet");
+    let source = project.source("src/a.ts#a").unwrap();
+    assert_eq!(source.text, "export function a() { return b() }");
+
+    let first = project.at(Some(&timeline.moments[1].commit)).unwrap();
+    assert_eq!(change(&first, "src/a.ts#a"), Some(Change::Added));
+    assert_eq!(first.cut.len(), 2, "{:?}", first.cut);
+
+    // What happens now is not lost while someone looks back.
+    folder.write("src/d.ts", "export function d() {}\n");
+    while part_now(&project, "src/d.ts").is_none() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!events.try_iter().any(|e| matches!(e, Event::Patch(_))));
+    let back = project.at(None).unwrap();
+    assert!(back.nodes.iter().any(|n| n.key == "src/d.ts#d"));
+    let scene = project.scene();
+    for node in &present.nodes {
+        assert!(scene.nodes.contains(node), "{} changed", node.key);
+    }
+    let unknown = project.at(Some("0123456789")).unwrap_err();
+    assert_eq!(unknown.code, RefusalCode::Gone);
+}
+
+/// Reads the present without leaving the moment that is shown.
+fn part_now(project: &Project, key: &str) -> Option<wire::Node> {
+    let state = project.shared.state();
+    let found = state.drawn.nodes.values().find(|n| n.key == key).cloned();
+    found
+}
+
+#[test]
+fn the_past_of_a_part_names_only_commits_that_changed_it() {
+    let folder = Folder::new("past");
+    folder.git(&["init", "-q"]);
+    folder.write("a.ts", "export function a() { return 1 }\n");
+    commit(&folder, "one");
+    folder.write(
+        "a.ts",
+        "export function a() { return 1 }\nexport function b() {}\n",
+    );
+    commit(&folder, "two");
+    folder.git(&["mv", "a.ts", "moved.ts"]);
+    commit(&folder, "three");
+    folder.write(
+        "moved.ts",
+        "export function a() { return 2 }\nexport function b() {}\n",
+    );
+    commit(&folder, "four");
+    let (project, _events) = folder.open();
+    let moments = project.timeline().unwrap().moments;
+    let told = |key: &str| -> Vec<(String, Change)> {
+        let past = project.past(key).unwrap();
+        let subject = |id: &String| {
+            moments
+                .iter()
+                .find(|m| m.commit == *id)
+                .unwrap()
+                .subject
+                .clone()
+        };
+        past.changes
+            .iter()
+            .map(|c| (subject(&c.commit), c.change))
+            .collect()
+    };
+    let expected = |list: &[(&str, Change)]| -> Vec<(String, Change)> {
+        list.iter().map(|(s, c)| ((*s).to_owned(), *c)).collect()
+    };
+    assert_eq!(
+        told("moved.ts#a"),
+        expected(&[("four", Change::Modified), ("one", Change::Added)])
+    );
+    assert_eq!(told("moved.ts#b"), expected(&[("two", Change::Added)]));
+    assert_eq!(told("moved.ts").len(), 4);
+    assert_eq!(told("").len(), 4);
+}
+
+#[test]
+fn words_stay_with_what_they_were_about() {
+    let folder = Folder::new("words");
+    folder.git(&["init", "-q"]);
+    folder.write("src/a.ts", "export class A { run() { return 1 } }\n");
+    commit(&folder, "feat: a");
+    let (project, events) = folder.open();
+    let text = "  Never round up.  ";
+    project.say(&["src/a.ts#A.run".to_owned()], text).unwrap();
+    let words = project.words();
+    assert_eq!(words.quotes[0].text, text);
+    assert_eq!(words.quotes[0].about[0].now, "src/a.ts#A.run");
+    let gone = project.say(&["src/a.ts#B".to_owned()], text).unwrap_err();
+    assert_eq!(gone.code, RefusalCode::Gone);
+
+    // Commit times have whole seconds.
+    std::thread::sleep(Duration::from_millis(1100));
+    folder.git(&["mv", "src/a.ts", "src/moved.ts"]);
+    commit(&folder, "refactor: move a");
+    folder.write("src/moved.ts", "export class A { go() { return 1 } }\n");
+    let mut now = String::new();
+    while now != "src/moved.ts#A" {
+        if let Event::Words(words) = events.recv_timeout(Duration::from_secs(10)).expect("words") {
+            now.clone_from(&words.quotes[0].about[0].now);
+        }
+    }
+    assert_eq!(project.words().quotes[0].about[0].key, "src/a.ts#A.run");
+    assert!(part(&project, ".whip").is_none());
+}
+
+#[test]
+fn words_written_by_someone_else_appear() {
+    let folder = Folder::new("words-pulled");
+    folder.write("a.ts", "export function a() {}\n");
+    let (project, events) = folder.open();
+    let quote = Quote::new(
+        "Keep it small.",
+        vec![words::About {
+            key: "a.ts#a".to_owned(),
+            name: "a".to_owned(),
+            kind: crate::model::Kind::Function,
+        }],
+        None,
+        words::Heard::Here,
+    );
+    words::keep(&folder.0, &Record::Quote(quote.unwrap())).unwrap();
+    loop {
+        if let Event::Words(words) = events.recv_timeout(Duration::from_secs(10)).expect("words") {
+            assert_eq!(words.quotes[0].text, "Keep it small.");
+            break;
+        }
+    }
+    drop(project);
+}

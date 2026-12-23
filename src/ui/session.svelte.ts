@@ -2,16 +2,26 @@ import type { Link } from '../link/link.ts';
 import { Refused, get } from '../link/link.ts';
 import { Project, type Node } from '../project/Project.ts';
 import type { Event } from '../wire/Event.ts';
+import type { Past } from '../wire/Past.ts';
 import type { Patch } from '../wire/Patch.ts';
 import type { Place } from '../wire/Place.ts';
+import type { Quote } from '../wire/Quote.ts';
 import type { Reach } from '../wire/Reach.ts';
 import type { Scene } from '../wire/Scene.ts';
 import type { Source } from '../wire/Source.ts';
 import type { Step } from '../wire/Step.ts';
+import type { Timeline } from '../wire/Timeline.ts';
 import type { Trace } from '../wire/Trace.ts';
 import type { Way } from '../wire/Way.ts';
+import type { Words } from '../wire/Words.ts';
 
 const LAST = 'whip.last-project';
+
+/** A quote, and the parts it is about at the moment that is shown. */
+export interface Note {
+  quote: Quote;
+  on: number[];
+}
 
 /** Where a value was followed from, and what was found. */
 export interface Followed {
@@ -26,6 +36,15 @@ export class Session {
   project = $state.raw<Project | null>(null);
   revision = $state(0);
   selected = $state<number | null>(null);
+  /** More parts, chosen together with the selected one. */
+  also = $state.raw<number[]>([]);
+  words = $state.raw<Words>({ quotes: [], unread: [] });
+  /** The quote whose consequences are shown. */
+  quote = $state<string | null>(null);
+  timeline = $state.raw<Timeline>({ moments: [], truncated: false });
+  /** The commit that is shown, or nothing for the present. */
+  moment = $state<string | null>(null);
+  past = $state.raw<Past | null>(null);
   followed = $state.raw<Followed | null>(null);
   reading = $state.raw<{ done: number; total: number } | null>(null);
   reach = $state.raw<Reach | null>(null);
@@ -38,6 +57,22 @@ export class Session {
     void this.revision;
     return this.selected === null ? null : (this.project?.nodes.get(this.selected) ?? null);
   });
+  /** Everything chosen, for saying something about it. */
+  readonly chosen: Node[] = $derived.by(() => {
+    void this.revision;
+    const ids = this.selected === null ? [] : [this.selected, ...this.also];
+    return ids.flatMap((id) => this.project?.nodes.get(id) ?? []);
+  });
+  /** Words known at the moment that is shown, with the parts they are about in it. */
+  readonly notes: Note[] = $derived.by(() => {
+    void this.revision;
+    const project = this.project;
+    if (!project) return [];
+    const until = this.moment === null ? Infinity : (this.timeline.moments.find(({ commit }) => commit === this.moment)?.at ?? Infinity) + 999;
+    return this.words.quotes
+      .filter(({ at }) => at <= until)
+      .map((quote) => ({ quote, on: quote.about.map(({ key, now }) => (project.find(key) ?? project.nearest(now)).id).filter((id, at, all) => all.indexOf(id) === at) }));
+  });
   readonly path: Node[] = $derived.by(() => {
     void this.revision;
     return this.project ? this.project.path(this.selected ?? this.project.top.id) : [];
@@ -46,11 +81,15 @@ export class Session {
   /** The scene listens here, because it is not drawn by Svelte. */
   onopen: (project: Project) => void = () => {};
   onpatch: (patch: Patch) => void = () => {};
+  /** Another moment is shown; `home` when it is the present. */
+  ontravel: (patch: Patch, home: boolean) => void = () => {};
 
   private readonly link: Link;
   /** Edits that arrive while the project itself is still on its way. */
   private early: Patch[] | null = null;
   private asked = 0;
+  private travelling = false;
+  private wanted: string | null = null;
 
   constructor(link: Link) {
     this.link = link;
@@ -90,8 +129,77 @@ export class Session {
 
   select(id: number | null): void {
     this.selected = id;
+    this.also = [];
+    this.quote = null;
     this.followed = null;
     this.asked += 1;
+    void this.recall();
+  }
+
+  /** Adds a part to what is chosen, or takes it out again. */
+  toggle(id: number): void {
+    if (this.selected === null) this.select(id);
+    else if (this.selected === id) this.select(this.also[0] ?? null);
+    else this.also = this.also.includes(id) ? this.also.filter((other) => other !== id) : [...this.also, id];
+  }
+
+  /** Shows where a quote belongs and what came of it. */
+  read(quote: string | null): void {
+    const note = this.notes.find((other) => other.quote.id === quote);
+    const [first, ...others] = note?.on ?? [];
+    if (note && first !== undefined && !(this.selected !== null && this.project?.contains(this.selected, first))) {
+      this.select(first);
+      this.also = others;
+    }
+    this.quote = quote;
+  }
+
+  /** Keeps exactly what the person wrote. */
+  async say(text: string): Promise<boolean> {
+    const about = this.chosen.map(({ key }) => key);
+    return (await this.attempt(() => this.link.ask({ do: 'say', about, text }))) !== null;
+  }
+
+  /** Shows a commit or the present. While one is on its way, only the latest wish counts. */
+  async travel(commit: string | null): Promise<void> {
+    this.wanted = commit;
+    if (this.travelling) return;
+    this.travelling = true;
+    while (this.wanted !== this.moment) {
+      const next: string | null = this.wanted;
+      const patch = await this.attempt(() => get(this.link, { do: 'at', commit: next }, 'moved'));
+      if (!patch || !this.project) break;
+      this.moment = next;
+      this.project.apply(patch);
+      if (this.selected !== null && !this.project.nodes.has(this.selected)) this.select(null);
+      this.also = this.also.filter((id) => this.project?.nodes.has(id));
+      this.letGo();
+      this.revision += 1;
+      this.ontravel(patch, next === null);
+    }
+    this.wanted = this.moment;
+    this.travelling = false;
+  }
+
+  /** When the selected part changed. */
+  private async recall(): Promise<void> {
+    const key = this.selection?.key;
+    if (key === undefined || this.timeline.moments.length === 0) {
+      this.past = null;
+      return;
+    }
+    const past = await this.quietly(() => get(this.link, { do: 'past', key }, 'past'));
+    if (this.selection?.key === key) this.past = past;
+  }
+
+  private async remember(): Promise<void> {
+    const [timeline, words] = await Promise.all([
+      this.attempt(() => get(this.link, { do: 'timeline' }, 'timeline')),
+      this.attempt(() => get(this.link, { do: 'words' }, 'words')),
+    ]);
+    if (timeline) this.timeline = timeline;
+    if (words) this.words = words;
+    await this.recall();
   }
 
   async inside(key: string): Promise<Trace | null> {
@@ -128,6 +236,9 @@ export class Session {
     const early = this.early ?? [];
     this.early = null;
     for (const patch of early) this.apply(patch);
+    this.moment = this.wanted = null;
+    this.past = null;
+    void this.remember();
   }
 
   private apply(patch: Patch): void {
@@ -146,6 +257,12 @@ export class Session {
       case 'patch':
         if (this.early) this.early.push(event.value);
         else this.apply(event.value);
+        break;
+      case 'words':
+        this.words = event.value;
+        break;
+      case 'committed':
+        void this.remember();
         break;
       case 'unwatched':
         this.trouble = event.value.message;

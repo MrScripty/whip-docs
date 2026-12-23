@@ -33,6 +33,14 @@ export class Layout {
     this.place(project, project.top.id, pulls);
   }
 
+  /** The same places, to change without losing these. */
+  copy(): Layout {
+    const copy = new Layout();
+    for (const [id, spot] of this.spots) copy.spots.set(id, { ...spot });
+    for (const [id, count] of this.counts) copy.counts.set(id, count);
+    return copy;
+  }
+
   private place(project: Project, id: number, pulls: Map<number, Pull[]>): number {
     const node = project.nodes.get(id);
     if (!node) return 0;
