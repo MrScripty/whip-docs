@@ -90,8 +90,13 @@ export class Project {
 
   /** The part and everything inside it. */
   *within(id: number): Generator<number> {
-    yield id;
-    for (const child of this.children(id)) yield* this.within(child);
+    // Not by calling itself: a project has many thousands of parts.
+    const pending = [id];
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      yield next;
+      const children = this.children(next);
+      for (let at = children.length - 1; at >= 0; at -= 1) pending.push(children[at] as number);
+    }
   }
 
   private put(node: Node): void {
@@ -122,8 +127,9 @@ export class Project {
   }
 
   private connect(edge: Edge): void {
-    this.cut(edge);
-    this.edges.set(edgeKey(edge), edge);
+    const key = edgeKey(edge);
+    this.release(key);
+    this.edges.set(key, edge);
     for (const id of [edge.from, edge.to]) {
       const edges = this.touching.get(id);
       if (edges) edges.add(edge);
@@ -132,7 +138,10 @@ export class Project {
   }
 
   private cut(id: EdgeId): void {
-    const key = edgeKey(id);
+    this.release(edgeKey(id));
+  }
+
+  private release(key: string): void {
     const edge = this.edges.get(key);
     if (!edge) return;
     this.edges.delete(key);
