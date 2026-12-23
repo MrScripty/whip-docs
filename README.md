@@ -21,7 +21,7 @@ npm run dev:desktop
 
 Then choose **Open a folder**.
 
-To install it instead, `npm run tauri build` makes a package for your system in `target/release/bundle/`. The Linux and Windows packages are built and started by [a workflow](.github/workflows/packages.yml), which also keeps them for two weeks.
+To install it instead, `npm run tauri build` makes a package for your system in `target/release/bundle/`. [A workflow](.github/workflows/packages.yml) builds and starts the packages for Linux, macOS and Windows, and keeps them for two weeks. They are not signed by a known publisher, so macOS and Windows ask before they open one.
 
 ## Find your way
 
