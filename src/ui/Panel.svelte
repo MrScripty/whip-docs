@@ -4,6 +4,7 @@
   import type { Step } from '../wire/Step.ts';
   import Code from './Code.svelte';
   import Following from './Following.svelte';
+  import Agents from './Agents.svelte';
   import Glyph from './Glyph.svelte';
   import Say from './Say.svelte';
   import Story from './Story.svelte';
@@ -102,6 +103,8 @@
     {#if node.parent !== null}
       {@render side('used', 'Used by', around.used)}
       {@render side('relies', 'Relies on', around.relies)}
+    {:else}
+      <Agents {session} />
     {/if}
   {/if}
   {#if node.kind !== 'directory'}
