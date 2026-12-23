@@ -1,50 +1,52 @@
 # Whip Docs
 
-Explore a codebase as a graph, and keep the reasoning attached to its symbols.
+See what a codebase is made of, watch it change, and follow a value through it.
 
-Whip Docs is a local code-architecture explorer built with Rust, Tauri and Svelte. Expand files into declarations, follow the relationships the analyzer can establish, and preserve original intent alongside separate interpretations and proposed changes.
+Whip Docs draws a project as an architect's model. Folders are terraces, files are slabs, and the types and functions on them have their own shapes. Come closer and things open: a file shows its functions, a function shows its arguments, what it does with them and what it returns. Threads show what relies on what.
 
-![Whip Docs showing expanded Python declarations and an intent journal](docs/images/mixed-fixture-file-expanded.png)
+It reads Rust, TypeScript, JavaScript, JSX/TSX, Svelte 5, Python, Lua, Kotlin, Zig, C#, C, C++ and Odin. Everything happens on your computer. There is no account and no server.
 
-*Browser fixture preview using recorded Rust-service output. [Details](verification/integration/README.md).*
+## Run it
 
-## Try the browser preview
-
-Use Node.js 24 and npm 10 or later:
+You need Node.js 22 or later, a Rust toolchain, and the [system packages Tauri needs](https://tauri.app/start/prerequisites/).
 
 ```bash
 git clone https://github.com/MrScripty/whip-docs.git
 cd whip-docs
-npm ci
-npm run dev
-```
-
-Open `http://127.0.0.1:1420/?preview=mixed`. Expand a file, select a declaration and preserve an original intent entry. Later interpretations and proposals remain separate entries. Preview records stay in that browser's local storage.
-
-The preview displays recorded analysis; it does not analyze directories through native IPC. A plain browser without the preview flag shows a desktop-required message.
-
-## Explore your own repository
-
-In a configured Rust/Tauri environment with your platform's native prerequisites:
-
-```bash
+npm run setup
 npm run dev:desktop
 ```
 
-Open a local source directory by its absolute path. It does not need a `Cargo.toml`. The native design stores an append-only intent journal locally and binds entries to analyzed source digests; proposals do not change repository code.
+Then choose **Open a folder**.
 
-This is a prototype. Native linking, IPC and restart acceptance remain unqualified. Language support covers tested syntax subsets, with explicit gaps; see the [grammar qualification matrix](docs/design/grammar-qualification.md).
+## Find your way
 
-## Develop
+| To | Do |
+| --- | --- |
+| Move | Drag, or use the arrow keys |
+| Go nearer | Scroll, or press `+` and `-` |
+| Turn | Hold Shift and drag |
+| Find something | Press `/` or `Ctrl K` |
+| Go inside, go back out | `Enter`, `Escape` |
+| See the whole project | Press `0`, or choose its name |
+| Follow a value | Select a function, then one of its arguments |
+
+**Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, for keyboards and screen readers, and still works on computers that cannot draw the model.
+
+What you select stands out and the rest steps back. Edits show up as they are saved: a changed part warms up and cools down again, and work outside the view warms the edge of the window it lies behind.
+
+## What it can and cannot know
+
+The model comes from reading source code, without compiling or running it. Where the code itself does not settle what a call refers to, the connection is drawn fainter and described as probable, or left out. [Language coverage](docs/design/grammar-qualification.md) lists the known gaps.
+
+## Work on it
 
 ```bash
-npm run check
-npm run build
-cargo test --no-default-features --workspace --all-targets --locked
+npm run check                                       # interface: lint, types, tests
+cargo test --no-default-features --workspace        # backend
+npm run test:browser                                # both together, in Chrome
 ```
 
-[PROTOTYPE.md](PROTOTYPE.md) covers native setup, graph controls, journal privacy, stale bindings and verification. The [integration record](verification/integration/README.md) separates browser, backend and native evidence.
+`scripts/check` runs the same stages for hooks and hosted checks. The plan and its evidence are in [docs/plans/living-model](docs/plans/living-model/plan.md).
 
-The former Studio Whip documentation website is retained in Git history.
-
-[MIT License](LICENSE).
+[MIT License](LICENSE)

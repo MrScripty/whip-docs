@@ -13,3 +13,4 @@
 # Local environment
 .env
 .env.*
+dist-bridge/

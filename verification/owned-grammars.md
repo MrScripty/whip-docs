@@ -3,7 +3,7 @@
 2026-10-11 UTC. Branch `feature/multilingual-tree-sitter`; baseline
 `2afd3c0a03d48ac05e9717d5dd6f727a44691fc3`. Rust 1.92.0, Linux headless.
 Implementation acceptance was recorded before broad changes in
-[owned-grammar-implementation.md](../docs/design/owned-grammar-implementation.md).
+owned-grammar-implementation.md.
 
 ## Delivered scope
 
@@ -33,20 +33,20 @@ containers, resolved targets or runtime edges are invented.
 
 ## Reproducibility and evidence
 
-- [All-targets headless tests](owned-grammar-tests.log): **122 passed** plus the
+- All-targets headless tests: **122 passed** plus the
   syntax-probe target. Tests include exact Unicode/CRLF ranges, containment,
   positive/negative modern constructs, bounded extraction, real mixed-language
   journal append/reopen and source/comment exclusion.
-- [Strict Clippy](owned-grammar-clippy.log): `-D warnings`.
+- Strict Clippy: `-D warnings`.
 - `cargo fmt --all --check` and `git diff --check`.
-- [Python corpus](owned-python-corpus.log): **118/118**;
-  [Kotlin corpus](owned-kotlin-corpus.log): **23/23**;
-  [C corpus](owned-c-corpus.log): **86/86**.
-- [Owned-source verification](owned-grammar-provenance.log): **87 file hashes**,
+- Python corpus: **118/118**;
+  Kotlin corpus: **23/23**;
+  C corpus: **86/86**.
+- Owned-source verification: **87 file hashes**,
   exact Cargo path/version resolution, original upstream input hashes, and readable
   source patch replay. Fresh generation in temporary copies produced identical
   hashes for all six generated outputs of each package.
-- [Existing official Git-source verification](official-grammar-provenance.log):
+- Existing official Git-source verification:
   C++/C# exact revisions and **35 input hashes** remain verified.
 
 The inherited corpus baseline was Python 117, Kotlin 22, C 85. Whip added one
@@ -120,7 +120,7 @@ No frontend scene/App/geometry edits were made. Native Tauri/UI, combined graph
 integration, non-Unix race behavior and wasm remain unqualified. GTK/GLib/WebKit
 development packages are unavailable in this cloud environment. The graph worker
 should deliberately integrate this backend follow-up and run the scenarios in
-[multilingual-integration.md](../docs/design/multilingual-integration.md), including
+multilingual-integration.md, including
 mixed roots, new binding kinds, diagnostic display and journal restart/staleness.
 No further DTO/IPC migration is needed for this follow-up.
 

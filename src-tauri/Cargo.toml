@@ -19,11 +19,6 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
-log.workspace = true
-cargo_metadata.workspace = true
-syn.workspace = true
-walkdir.workspace = true
 ignore = "0.4.25"
 notify = "8.2.0"
 tauri = { version = "2.9.0", features = [], optional = true }

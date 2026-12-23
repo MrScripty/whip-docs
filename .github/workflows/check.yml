@@ -38,14 +38,15 @@ jobs:
           {
             echo "rust=$(has '^(src-tauri/|grammars/|Cargo\.|\.cargo/|src/wire/|fixtures/|scripts/check$)')"
             echo "web=$(has '^(src/|tests/|fixtures/|index\.html|package|tsconfig|vite\.config|svelte\.config|eslint\.config|scripts/check$)')"
-            echo "desktop=$(has '^(src-tauri/(src/(main|desktop)\.rs|Cargo\.toml|build\.rs|tauri\.conf\.json|capabilities/)|Cargo\.lock)')"
+            echo "browser=$(has '^(src/|public/|index\.html|src-tauri/src/|tests/browser/|package-lock\.json|Cargo\.lock|vite\.config|scripts/check$)')"
+            echo "desktop=$(has '^(src-tauri/(src/main\.rs|Cargo\.toml|build\.rs|tauri\.conf\.json|capabilities/)|Cargo\.lock)')"
           } >>"$GITHUB_OUTPUT"
-      - if: steps.scope.outputs.web == 'true'
+      - if: steps.scope.outputs.web == 'true' || steps.scope.outputs.browser == 'true'
         uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
-      - if: steps.scope.outputs.web == 'true'
+      - if: steps.scope.outputs.web == 'true' || steps.scope.outputs.browser == 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.desktop == 'true'
+      - if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.browser == 'true' || steps.scope.outputs.desktop == 'true'
         uses: actions/cache/restore@v5
         with:
           path: |
