@@ -430,7 +430,9 @@ export class SiteScene {
   nudge(x: number, z: number, factor: number): void {
     const step = this.look.distance * 0.12;
     const turned = { x: x * Math.cos(this.look.turn) + z * Math.sin(this.look.turn), z: z * Math.cos(this.look.turn) - x * Math.sin(this.look.turn) };
-    this.fly({ ...this.look, x: this.look.x + turned.x * step, z: this.look.z + turned.z * step, distance: this.clampDistance(this.look.distance * factor) }, 180);
+    const near = Math.min(this.look.distance, this.closest(0, 0));
+    const distance = Math.max(near, this.clampDistance(this.look.distance * factor));
+    this.fly({ ...this.look, x: this.look.x + turned.x * step, z: this.look.z + turned.z * step, distance }, 180);
   }
 
   /** The nearest sibling of the selection in a direction, as seen on the ground. */
@@ -924,7 +926,7 @@ export class SiteScene {
     if (screen.behind) return;
     const small = node.kind === 'data';
     const above = !opened && !region && (small || pixels < 26);
-    const fits = Math.max(6, Math.floor((opened || above ? Math.max(pixels * 2.2, 90) : Math.max(pixels * 1.9, 56)) / 6.4));
+    const fits = Math.max(6, Math.floor((opened || above ? Math.max(pixels * 2.2, 90) : Math.max(pixels * 2.5, 60)) / 6.4));
     this.names.push({
       text: shorten(node.name, chosen || hovered ? 60 : fits),
       x: screen.x,
@@ -1097,6 +1099,19 @@ export class SiteScene {
     return best;
   }
 
+  /** How near one can go towards a point: until the smallest part about there fills the
+      view. Any nearer, and there would be nothing but bare floor to see. */
+  private closest(u: number, v: number): number {
+    const [x, y] = [((u + 1) / 2) * this.width, ((1 - v) / 2) * this.height];
+    let r = (this.project && this.layout.spots.get(this.project.top.id)?.r) ?? 10;
+    for (const drawn of this.drawn.values()) {
+      if (drawn.r >= r) continue;
+      const at = this.project2(drawn.x, drawn.y, drawn.z);
+      if (Math.hypot(at.x - x, at.y - y) < drawn.r * this.scaleAt(drawn.x, drawn.y, drawn.z) + 40) r = drawn.r;
+    }
+    return Math.max(this.limits.near, (r * 0.8) / Math.tan(FIELD / 2));
+  }
+
   private valueUnder(u: number, v: number): Step | null {
     const line = ray(this.look, this.width / this.height, u, v);
     let best: { step: Step; off: number } | null = null;
@@ -1174,7 +1189,7 @@ export class SiteScene {
       const at = this.toView(event);
       const y = this.under(...at)?.y ?? 0;
       const hit = meet(ray(this.look, this.width / this.height, ...at), y);
-      if (hit) this.look = zoom(this.look, { ...hit, y }, factor, this.limits);
+      if (hit) this.look = zoom(this.look, { ...hit, y }, factor, { near: Math.min(this.look.distance, this.closest(...at)), far: this.limits.far });
       this.redraw();
     }, { passive: false });
   }

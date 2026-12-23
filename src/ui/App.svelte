@@ -133,6 +133,7 @@
     gap: 22px;
     padding: 12px 20px 22px;
     pointer-events: none;
+    isolation: isolate;
   }
 
   header::before {
@@ -246,6 +247,7 @@
     align-items: end;
     color: var(--pencil);
     pointer-events: none;
+    isolation: isolate;
   }
 
   footer::before {
