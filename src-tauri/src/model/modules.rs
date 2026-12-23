@@ -1,6 +1,6 @@
 //! Finds the file, package or folder that an import names, by each language's rules.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::record::FileRecord;
@@ -99,6 +99,13 @@ impl<'a> Modules<'a> {
         let mut folders: HashMap<String, Vec<u32>> = HashMap::new();
         let mut rust: HashMap<String, u32> = HashMap::new();
         let mut rust_of: HashMap<u32, String> = HashMap::new();
+        // Where crates begin that have no manifest here, as when only `src` was opened.
+        let starts: HashSet<&str> = files
+            .iter()
+            .filter(|file| family(file.dialect) == Family::Rust)
+            .filter(|file| matches!(name_of(&file.path), "lib.rs" | "main.rs"))
+            .map(|file| folder_of(&file.path))
+            .collect();
         for (ix, file) in (0..).zip(files) {
             let path = file.path.as_str();
             let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
@@ -122,7 +129,7 @@ impl<'a> Modules<'a> {
                     }
                 }
                 Family::Rust => {
-                    let module = rust_module(path, manifests);
+                    let module = rust_module(path, manifests, &starts);
                     rust.insert(module.clone(), ix);
                     rust_of.insert(ix, module);
                 }
@@ -420,8 +427,8 @@ fn stems(path: &str) -> impl Iterator<Item = &str> {
 }
 
 /// `crate_name::folder::file` for a Rust source path.
-fn rust_module(path: &str, manifests: &Manifests) -> String {
-    let (name, folder) = manifests
+fn rust_module(path: &str, manifests: &Manifests, starts: &HashSet<&str>) -> String {
+    let known = manifests
         .cargo
         .iter()
         .filter(|(_, folder)| {
@@ -430,15 +437,22 @@ fn rust_module(path: &str, manifests: &Manifests) -> String {
                     .strip_prefix(folder.as_str())
                     .is_some_and(|rest| rest.starts_with('/'))
         })
-        .max_by_key(|(_, folder)| folder.len())
-        .map_or(("crate", ""), |(name, folder)| {
-            (name.as_str(), folder.as_str())
-        });
-    let inside = path[folder.len()..].trim_start_matches('/');
-    let (target, rest) = match inside.strip_prefix("src/") {
-        Some(rest) => (name.to_owned(), rest),
-        // Tests, examples and benches are crates of their own.
-        None => (format!("{name}/{inside}"), "lib.rs"),
+        .max_by_key(|(_, folder)| folder.len());
+    let (target, rest) = if let Some((name, folder)) = known {
+        let inside = path[folder.len()..].trim_start_matches('/');
+        match inside.strip_prefix("src/") {
+            Some(rest) => (name.to_owned(), rest),
+            // Tests, examples and benches are crates of their own.
+            None => (format!("{name}/{inside}"), "lib.rs"),
+        }
+    } else {
+        let start = std::iter::successors(Some(folder_of(path)), |folder| {
+            (!folder.is_empty()).then(|| folder_of(folder))
+        })
+        .find(|folder| starts.contains(folder))
+        .unwrap_or_default();
+        let rest = path[start.len()..].trim_start_matches('/');
+        (joined(start, "crate"), rest)
     };
     let stem = rest.strip_suffix(".rs").unwrap_or(rest);
     let stem = stem.strip_suffix("/mod").unwrap_or(stem);
@@ -454,6 +468,10 @@ fn rust_module(path: &str, manifests: &Manifests) -> String {
 
 fn shared<K: std::hash::Hash + Eq>(map: HashMap<K, Vec<u32>>) -> HashMap<K, Arc<[u32]>> {
     map.into_iter().map(|(key, v)| (key, v.into())).collect()
+}
+
+fn name_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 pub fn folder_of(path: &str) -> &str {
