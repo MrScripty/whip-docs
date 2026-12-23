@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use ts_rs::TS;
 
-use crate::model::{EdgeKind, Kind, StepKind};
+use crate::model::{EdgeKind, Kind, StepKind, Unread};
 use crate::words;
 
 /// A part of the project. The number is its identity for as long as the project is
@@ -30,6 +30,8 @@ pub struct Node {
     pub language: Option<String>,
     /// Some of it could not be read.
     pub partial: bool,
+    /// Set for a file that is shown without its parts. `lines` is a guess then.
+    pub unread: Option<Unread>,
     pub change: Option<Change>,
 }
 
@@ -88,7 +90,7 @@ pub struct Scene {
     /// Keys of parts that this moment no longer has.
     pub removed: Vec<String>,
     pub reach: Reach,
-    /// More source files exist than were read.
+    /// More source files exist than are shown.
     pub truncated: bool,
 }
 
@@ -330,6 +332,10 @@ pub enum Request {
     /// What a part is made of: its values, calls and results.
     Inside {
         key: String,
+    },
+    /// Reads files that were left for later.
+    Near {
+        keys: Vec<String>,
     },
     Trace {
         place: Place,

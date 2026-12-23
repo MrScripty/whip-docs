@@ -53,6 +53,10 @@ impl Service {
                 Ok(Reply::Nothing)
             }
             Request::Inside { key } => self.with(|p| p.inside(&key).map(Reply::Trace)),
+            Request::Near { keys } => self.with(|p| {
+                p.near(&keys);
+                Ok(Reply::Nothing)
+            }),
             Request::Trace { place, way } => self.with(|p| p.trace(&place, way).map(Reply::Trace)),
             Request::Source { key } => self.with(|p| p.source(&key).map(Reply::Source)),
             Request::Timeline {} => self.with(|p| p.timeline().map(Reply::Timeline)),

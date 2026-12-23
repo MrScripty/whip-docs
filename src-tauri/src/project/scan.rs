@@ -9,9 +9,7 @@ use crate::source::{read_bounded_source, ValidatedRepoPath};
 use crate::syntax::{route, Dialect};
 
 /// Beyond this a picture of single files stops helping; the scene says it is cut.
-pub const MAX_FILES: usize = 12_000;
-/// Larger files are generated far more often than written.
-const MAX_BYTES: u64 = 1024 * 1024;
+pub const MAX_FILES: usize = 100_000;
 
 /// Folders of other people's code and of build output, even when not ignored by Git.
 const FOREIGN: &[&str] = &[
@@ -75,9 +73,6 @@ pub fn scan(root: &ValidatedRepoPath) -> Scan {
         let header = path.ends_with(".h");
         let dialect = route(&path, None);
         if !header && dialect.is_err() || is_generated(&path) {
-            continue;
-        }
-        if entry.metadata().is_ok_and(|m| m.len() > MAX_BYTES) {
             continue;
         }
         if scan.files.len() + headers.len() >= MAX_FILES {

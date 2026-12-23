@@ -20,7 +20,7 @@ use notify::{RecursiveMode, Watcher};
 use crate::agent::{terminal, Run};
 use crate::git::Git;
 use crate::history::{History, MAX_COMMITS};
-use crate::model::{in_parallel, End, FileRecord, Manifests, Model};
+use crate::model::{in_parallel, End, FileRecord, Manifests, Model, Unread};
 use crate::source::{read_bounded_source, ValidatedRepoPath};
 use crate::syntax::Dialect;
 use crate::wire::{self, Event, Refusal, RefusalCode, Scene};
@@ -35,6 +35,10 @@ pub type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 const SETTLE: Duration = Duration::from_millis(90);
 const LONGEST_WAIT: Duration = Duration::from_millis(600);
 const MAX_SOURCE_LINES: usize = 400;
+/// Files whose parts are known from the start. Others are shown, and read when it matters.
+const MAX_READ: usize = 12_000;
+/// Larger files are generated far more often than written.
+const MAX_BYTES: u64 = 1024 * 1024;
 
 type Files = BTreeMap<String, Arc<FileRecord>>;
 
@@ -68,6 +72,8 @@ struct View {
 
 struct Shared {
     root: ValidatedRepoPath,
+    /// How many files are read without being asked for.
+    most: usize,
     name: String,
     git: Option<Git>,
     history: Mutex<Option<History>>,
@@ -92,6 +98,10 @@ pub struct Project {
 
 impl Project {
     pub fn open(path: impl AsRef<Path>, listener: Listener) -> Result<Self, Refusal> {
+        Self::reading(MAX_READ, path, listener)
+    }
+
+    fn reading(most: usize, path: impl AsRef<Path>, listener: Listener) -> Result<Self, Refusal> {
         let root = ValidatedRepoPath::parse_existing_source_root(path)
             .map_err(|error| Refusal::new(RefusalCode::Invalid, error.to_string()))?;
         let name = root.as_path().file_name().map_or_else(
@@ -118,6 +128,7 @@ impl Project {
                 sessions: BTreeMap::new(),
             }),
             root,
+            most,
             name,
             listener,
         });
@@ -161,6 +172,20 @@ impl Project {
         Ok(told(&model, model.inside(end)))
     }
 
+    /// Reads files that were left for later. What is in them arrives as a patch.
+    pub fn near(&self, keys: &[String]) {
+        let state = self.shared.state();
+        let left = |key: &&String| {
+            let file = state.files.get(*key);
+            file.is_some_and(|file| file.unread == Some(Unread::Later))
+        };
+        let wanted: BTreeSet<String> = keys.iter().filter(left).cloned().collect();
+        if !wanted.is_empty() {
+            // Fails only while the project closes.
+            let _ = self.signals.send(Signal::Changed(wanted));
+        }
+    }
+
     pub fn trace(&self, place: &wire::Place, way: wire::Way) -> Result<wire::Trace, Refusal> {
         let model = self.shared.shown();
         let place = place_in(&model, place).ok_or_else(gone)?;
@@ -183,7 +208,12 @@ impl Project {
         };
         let path = model.files[file as usize].path.clone();
         let text = self.shared.text(&path)?;
-        let wanted = (end_line + 1).saturating_sub(line) as usize;
+        let known = model.files[file as usize].unread.is_none();
+        let wanted = if known {
+            (end_line + 1).saturating_sub(line) as usize
+        } else {
+            text.lines().count()
+        };
         let lines: Vec<&str> = text
             .lines()
             .skip(line as usize - 1)
@@ -440,10 +470,31 @@ impl Shared {
             .filter(|(path, _)| scan::reads(path))
             .take(scan::MAX_FILES)
             .collect();
-        let versions = history.versions(&tree, &dialect).map_err(unavailable)?;
-        let mut files: Vec<Arc<FileRecord>> = tree
+        // What is closed today stays closed, except where this commit changed it.
+        let changed: BTreeSet<&str> = commit.touches.iter().map(|t| t.path.as_str()).collect();
+        let today: HashMap<String, Arc<FileRecord>> = {
+            let state = self.state();
+            let left = state.files.iter().filter(|(_, file)| file.unread.is_some());
+            left.map(|(path, file)| (path.clone(), file.clone()))
+                .collect()
+        };
+        let (mut open, mut left): (Vec<_>, Vec<_>) = tree.iter().cloned().partition(|(path, _)| {
+            let today = today.get(path).and_then(|file| file.unread);
+            today.is_none() || today == Some(Unread::Later) && changed.contains(path.as_str())
+        });
+        open.sort_by_key(|(path, _)| !changed.contains(path.as_str()));
+        left.extend(open.split_off(open.len().min(self.most.max(changed.len()))));
+        let versions = history.versions(&open, &dialect).map_err(unavailable)?;
+        let closed = left.iter().map(|(path, blob)| {
+            today.get(path).cloned().unwrap_or_else(|| {
+                let file = FileRecord::unread(path, dialect(path), Unread::Later, 0, blob);
+                Arc::new(file)
+            })
+        });
+        let mut files: Vec<Arc<FileRecord>> = open
             .iter()
             .filter_map(|entry| versions.get(entry).cloned())
+            .chain(closed)
             .collect();
         files.sort_by(|a, b| a.path.cmp(&b.path));
 
@@ -485,7 +536,7 @@ impl Shared {
         };
         for (path, blob) in tree {
             if let Some(record) = state.files.get(&path) {
-                if !state.committed.contains_key(&path) {
+                if record.unread.is_none() && !state.committed.contains_key(&path) {
                     history.remember(&blob, record.clone());
                 }
             }
@@ -599,15 +650,48 @@ impl Shared {
     }
 
     fn read(&self, path: &str, dialect: Dialect) -> Option<Arc<FileRecord>> {
-        let text = read_bounded_source(&self.root, path).ok()?;
-        Some(Arc::new(FileRecord::read(path, &text, dialect)))
+        let bytes = self.about(path)?.len();
+        let text = (bytes <= MAX_BYTES).then(|| read_bounded_source(&self.root, path).ok());
+        match text.flatten() {
+            Some(text) => Some(Arc::new(FileRecord::read(path, &text, dialect))),
+            None => self.closed(path, dialect, Unread::Never),
+        }
+    }
+
+    /// A file as it is seen without reading it. `None` when it is gone.
+    fn closed(&self, path: &str, dialect: Dialect, why: Unread) -> Option<Arc<FileRecord>> {
+        let about = self.about(path)?;
+        let stamp = format!("{:?}", about.modified().ok());
+        let record = FileRecord::unread(path, dialect, why, about.len(), &stamp);
+        Some(Arc::new(record))
+    }
+
+    fn about(&self, path: &str) -> Option<std::fs::Metadata> {
+        let about = self.root.as_path().join(path).symlink_metadata().ok()?;
+        about.is_file().then_some(about)
     }
 
     fn load(&self, found: scan::Scan) {
-        let total = found.files.len() as u32;
+        // What differs from the last commit is what somebody works on.
+        let unclean: BTreeSet<String> = self
+            .git
+            .as_ref()
+            .and_then(|git| git.unclean().ok())
+            .into_iter()
+            .flatten()
+            .collect();
+        let (first, others): (Vec<_>, Vec<_>) = found
+            .files
+            .into_iter()
+            .partition(|(path, _)| unclean.contains(path));
+        let files: Vec<_> = first.into_iter().chain(others).collect();
+        let total = files.len().min(self.most) as u32;
         let done = AtomicU32::new(0);
-        let read = in_parallel(found.files.len(), |ix| {
-            let (path, dialect) = &found.files[ix];
+        let read = in_parallel(files.len(), |ix| {
+            let (path, dialect) = &files[ix];
+            if ix >= self.most {
+                return self.closed(path, *dialect, Unread::Later);
+            }
             let record = self.read(path, *dialect);
             let now = done.fetch_add(1, Ordering::Relaxed) + 1;
             if now % 64 == 0 || now == total {
@@ -778,7 +862,10 @@ impl Shared {
     }
 
     fn settle(&self, watch: &mut Watch) {
-        let all = self.state().files.keys().cloned().collect();
+        let state = self.state();
+        let read = state.files.iter().filter(|(_, file)| file.unread.is_none());
+        let all = read.map(|(path, _)| path.clone()).collect();
+        drop(state);
         self.update(&all, watch, true);
     }
 
@@ -835,8 +922,21 @@ impl Shared {
         {
             self.recall_words();
         }
-        let read = in_parallel(wanted.len(), |ix| self.read(&wanted[ix].0, wanted[ix].1));
+        // Files that were asked for or edited come first; others only while there is room.
+        wanted.sort_by_key(|(path, _)| !paths.contains(path));
+        let asked = wanted.iter().filter(|(path, _)| paths.contains(path));
+        let known = files.values().filter(|file| file.unread.is_none());
+        let room = asked.count() + self.most.saturating_sub(known.count());
+        let read = in_parallel(wanted.len(), |ix| {
+            let (path, dialect) = &wanted[ix];
+            if ix < room {
+                self.read(path, *dialect)
+            } else {
+                self.closed(path, *dialect, Unread::Later)
+            }
+        });
         let mut edited = BTreeSet::new();
+        let mut opened = false;
         for ((path, _), record) in wanted.iter().zip(read) {
             let Some(record) = record else {
                 files.remove(path);
@@ -844,6 +944,17 @@ impl Shared {
             };
             let before = files.get(path);
             if before.is_some_and(|before| before.digest == record.digest) {
+                continue;
+            }
+            // Reading a file for the first time does not change it.
+            let left = before.filter(|before| before.unread.is_some());
+            let now = left.and_then(|left| self.closed(path, left.dialect, Unread::Later));
+            if left
+                .zip(now)
+                .is_some_and(|(left, now)| left.digest == now.digest)
+            {
+                opened = true;
+                files.insert(path.clone(), record);
                 continue;
             }
             edited.insert(path.clone());
@@ -856,7 +967,10 @@ impl Shared {
         }
         let same = {
             let state = self.state();
-            edited.is_empty() && state.files.len() == files.len() && state.manifests == manifests
+            edited.is_empty()
+                && !opened
+                && state.files.len() == files.len()
+                && state.manifests == manifests
         };
         if !same {
             let model = Arc::new(Model::build(

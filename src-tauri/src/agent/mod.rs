@@ -248,7 +248,6 @@ mod tests {
     }
 
     // Shortened from real runs of Claude Code 2.1.357, Codex 0.179.0 and OpenCode 2.4.4.
-    // The file change of Codex follows its documentation; its run ended at a limit.
 
     #[test]
     fn claude_code_is_understood() {
@@ -274,11 +273,16 @@ mod tests {
         let signs = read(
             Program::Codex,
             r#"{"type":"thread.started","thread_id":"01a"}
-{"type":"item.completed","item":{"id":"i","type":"file_change","changes":[{"path":"src/a.ts","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"i0","type":"error","message":"Model metadata not found.","severity":"warning"}}
+{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"/bin/bash -lc 'cat a.ts'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.started","item":{"id":"i2","type":"file_change","changes":[{"path":"/p/b.ts","kind":"add"},{"path":"/p/a.ts","kind":"update"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"i3","type":"agent_message","text":"done"}}
 {"type":"error","message":"You've hit your usage limit."}"#,
         );
+        let changing = Sign::Changing(vec!["/p/b.ts".to_owned(), "/p/a.ts".to_owned()]);
+        let said = Sign::Said("done".to_owned());
         let limit = Sign::Trouble("You've hit your usage limit.".to_owned());
-        assert_eq!(signs, [Sign::Changing(vec!["src/a.ts".to_owned()]), limit]);
+        assert_eq!(signs, [Sign::Running, changing, said, limit]);
     }
 
     #[test]
