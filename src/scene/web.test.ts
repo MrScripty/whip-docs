@@ -13,9 +13,9 @@ const seen = (...ids: number[]) => new Map(ids.map((id) => [id, true]));
 const told = (ids: number[], selected: number | null = null, coarse = false) =>
   web.gather(seen(...ids), selected, coarse, 50).map((b) => `${b.from}>${b.to} ${b.kind}x${b.count} ${b.side}${b.exact ? '' : '?'}`).sort();
 
-test('relations are joined at the deepest parts in view', () => {
-  assert.deepEqual(told([1, 2]), ['1>2 callx3 rest', '2>1 callx1 rest']);
-  assert.deepEqual(told([1, 2, 3, 4]), ['2>3 callx1 rest', '3>2 callx1 rest', '3>4 callx1 rest', '4>2 callx2 rest']);
+test('relations are joined at the deepest parts in view, under what tells most', () => {
+  assert.deepEqual(told([1, 2]), ['1>2 writex3 rest', '2>1 callx1 rest']);
+  assert.deepEqual(told([1, 2, 3, 4]), ['2>3 callx1 rest', '3>2 readx1 rest', '3>4 callx1 rest', '4>2 writex2 rest']);
 });
 
 test('a selection keeps the kinds apart and says which way they go', () => {

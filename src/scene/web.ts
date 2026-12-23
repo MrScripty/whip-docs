@@ -9,6 +9,7 @@ export type Side = 'rest' | 'own' | 'relies' | 'used';
 export interface Bundle {
   from: number;
   to: number;
+  /** Beside a selection each kind has its own thread; elsewhere this is the most telling one. */
   kind: EdgeKind;
   count: number;
   exact: boolean;
@@ -16,6 +17,8 @@ export interface Bundle {
 }
 
 const KINDS: readonly EdgeKind[] = ['call', 'read', 'write', 'type', 'inherit', 'import'];
+/** How much a kind says, in the order of `KINDS`: a change to memory most, an import least. */
+const TELLS = [4, 3, 6, 2, 5, 1];
 const SIDES: readonly Side[] = ['relies', 'used', 'own', 'rest'];
 
 /**
@@ -88,7 +91,7 @@ export class Web {
       let a: number;
       let b: number;
       let side = 3;
-      let kind = 0;
+      const kind = this.kind[edge] ?? 0;
       if (chosen < 0) {
         a = holder[f] ?? -1;
         b = holder[t] ?? -1;
@@ -104,17 +107,17 @@ export class Web {
           a = fromInside ? (holder[chosen] ?? -1) : (holder[beside[f] ?? f] ?? -1);
           b = toInside ? (holder[chosen] ?? -1) : (holder[beside[t] ?? t] ?? -1);
           side = fromInside ? 0 : 1;
-          kind = this.kind[edge] ?? 0;
         }
       }
       // A thread to something around it would say nothing.
       if (a < 0 || b < 0 || (a <= b && b < (end[a] ?? 0)) || (b <= a && a < (end[b] ?? 0))) continue;
-      const key = (a * size + b) * KINDS.length + kind;
+      const key = (a * size + b) * KINDS.length + (side < 2 ? kind : 0);
       const index = known.get(key);
       const bundle = index === undefined ? undefined : found[index];
       if (bundle) {
         bundle.count += this.count[edge] ?? 0;
         bundle.exact |= this.exact[edge] ?? 0;
+        if ((TELLS[kind] ?? 0) > (TELLS[bundle.kind] ?? 0)) bundle.kind = kind;
       } else {
         known.set(key, found.length);
         found.push({ a, b, kind, side, count: this.count[edge] ?? 0, exact: this.exact[edge] ?? 0 });

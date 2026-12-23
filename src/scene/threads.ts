@@ -11,9 +11,9 @@ import {
 } from 'three';
 
 /** How a relation is drawn. The pattern tells the kinds apart without colour. */
-export type Pattern = 'solid' | 'dots' | 'dashes' | 'double' | 'beads';
+export type Pattern = 'solid' | 'dots' | 'dashes' | 'double' | 'beads' | 'strokes';
 
-const PATTERNS: Record<Pattern, number> = { solid: 0, dots: 1, dashes: 2, double: 3, beads: 4 };
+const PATTERNS: Record<Pattern, number> = { solid: 0, dots: 1, dashes: 2, double: 3, beads: 4, strokes: 5 };
 
 export interface Thread {
   from: readonly [number, number, number];
@@ -169,6 +169,13 @@ void main() {
   } else if (vPattern > 2.5 && vPattern < 3.5) {
     float rail = abs(off - vWidth * 0.8);
     alpha = 1.0 - smoothstep(vWidth * 0.22, vWidth * 0.22 + 0.9, rail);
+  } else if (vPattern > 4.5) {
+    // A stroke, then a dot, like something being written down.
+    float gap = max(18.0, vWidth * 7.0);
+    float at = mod(along, gap);
+    float stroke = max(abs(at - gap * 0.32) - gap * 0.24, 0.0);
+    float d = min(length(vec2(stroke, vAcross)), length(vec2(at - gap * 0.82, vAcross)));
+    alpha = 1.0 - smoothstep(vWidth * 0.5, vWidth * 0.5 + 1.0, d);
   } else if (vPattern > 3.5) {
     float d = length(vec2(mod(along - time * 60.0, 26.0) - 13.0, vAcross));
     float bead = 1.0 - smoothstep(vWidth * 0.75, vWidth * 0.75 + 1.0, d);
