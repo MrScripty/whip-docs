@@ -16,8 +16,12 @@ export interface Palette {
   pencil: string;
   /** Changed since the last commit, or right now. */
   red: string;
+  /** The body of something changed, under its red line. */
+  changed: string;
   /** Your words. */
-  trace: string;
+  paper: string;
+  /** What came of your words, as a line. */
+  consequence: string;
   /** What the selection relies on, and what relies on it. */
   relies: string;
   used: string;
@@ -34,7 +38,9 @@ export const LIGHT: Palette = {
   ink: '#1d2a33',
   pencil: '#6b7b86',
   red: '#d6382c',
-  trace: '#f7d447',
+  changed: '#e88a6b',
+  paper: '#ffdf5e',
+  consequence: '#a87a00',
   relies: '#2257c9',
   used: '#0b7f72',
   shadow: 0.34,
@@ -50,7 +56,9 @@ export const DARK: Palette = {
   ink: '#e6edf1',
   pencil: '#8fa1ad',
   red: '#ff6b57',
-  trace: '#f2cf4a',
+  changed: '#c4694f',
+  paper: '#f2cf4a',
+  consequence: '#f2cf4a',
   relies: '#79a5ff',
   used: '#4cc4b2',
   shadow: 0.5,

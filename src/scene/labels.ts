@@ -11,6 +11,8 @@ export interface Label {
   /** The surface it lies on, drawn around it to keep it readable over threads. */
   halo: string;
   alpha: number;
+  /** Writes on paper instead of on the model. */
+  paper?: string;
 }
 
 export type LabelStyle = 'region' | 'place' | 'part' | 'detail' | 'words';
@@ -56,6 +58,10 @@ export class Labels {
     labels.sort((a, b) => b.rank - a.rank);
     for (const label of labels) {
       if (label.alpha < 0.05) continue;
+      if (label.paper) {
+        this.write(label, label.paper, taken);
+        continue;
+      }
       const { font, size } = FONT[label.style];
       const wide = this.measure(label.text, font);
       if (!taken.claim(label.x - wide / 2 - 4, label.y - size * 0.62, wide + 8, size * 1.24)) continue;
@@ -70,6 +76,24 @@ export class Labels {
     context.globalAlpha = 1;
   }
 
+  /** A few lines on a sheet whose lower left corner is the given point. */
+  private write(label: Label, paper: string, taken: Taken): void {
+    const { context } = this;
+    const { font, size } = FONT[label.style];
+    const lines = wrap(label.text, 210, 4, (text) => this.measure(text, font));
+    const wide = Math.max(...lines.map((line) => this.measure(line, font))) + 20;
+    const high = lines.length * size * 1.36 + 14;
+    if (!taken.claim(label.x, label.y - high, wide, high)) return;
+    context.globalAlpha = label.alpha;
+    context.fillStyle = paper;
+    context.fillRect(label.x, label.y - high, wide, high);
+    context.fillStyle = label.color;
+    context.font = font;
+    context.textAlign = 'left';
+    lines.forEach((line, at) => context.fillText(line, label.x + 10, label.y - high + 7 + size * 1.36 * (at + 0.5)));
+    context.textAlign = 'center';
+  }
+
   private measure(text: string, font: string): number {
     const key = font + text;
     const known = this.widths.get(key);
@@ -80,6 +104,24 @@ export class Labels {
     this.widths.set(key, width);
     return width;
   }
+}
+
+/** Breaks text into lines of a width, and ends with an ellipsis when it does not fit. */
+export function wrap(text: string, width: number, most: number, measure: (text: string) => number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  const words = text.trim().split(/\s+/);
+  for (const [at, word] of words.entries()) {
+    const longer = line ? `${line} ${word}` : word;
+    if (measure(longer) <= width || !line) {
+      line = longer;
+      continue;
+    }
+    if (lines.length === most - 1) return [...lines, `${line} …`];
+    lines.push(line);
+    line = words[at] ?? '';
+  }
+  return [...lines, line];
 }
 
 /** Space already used, looked up by coarse cells. */

@@ -1,6 +1,6 @@
 # Whip Docs
 
-See what a codebase is made of, watch it change, and follow a value through it.
+See what a codebase is made of, watch it change, and keep the reasons for it in your own words.
 
 Whip Docs draws a project as an architect's model. Folders are terraces, files are slabs, and the types and functions on them have their own shapes. Come closer and things open: a file shows its functions, a function shows its arguments, what it does with them and what it returns. Threads show what relies on what.
 
@@ -30,10 +30,23 @@ Then choose **Open a folder**.
 | Go inside, go back out | `Enter`, `Escape` |
 | See the whole project | Press `0`, or choose its name |
 | Follow a value | Select a function, then one of its arguments |
+| Choose several parts | Hold Ctrl (or Cmd) and choose them |
+| Say what should change | Select a part and write in the yellow field |
+| Go back in time | Drag along the line at the bottom, or use its arrow keys |
 
 **Key**, at the bottom left, explains the shapes and lines. **Outline** lists the same parts as text, for keyboards and screen readers, and still works on computers that cannot draw the model.
 
 What you select stands out and the rest steps back. Edits show up as they are saved: a changed part warms up and cools down again, and work outside the view warms the edge of the window it lies behind.
+
+## Your words
+
+Select anything and write what should change and why. The note stands on that part of the model from then on, and the part's panel lists everything you said about it between the commits that changed it. The words are always yours, exactly as written. Whip Docs never writes, rewords or summarises them.
+
+Each note is a small file in `.whip/intent/` inside the project. Commit them and they travel with the code, which also means that whoever can read the repository can read them. They follow their part through edits and Git renames. When a part is gone, its notes stay with whatever contained it.
+
+## Time
+
+The line at the bottom is the project's Git history, up to 3,000 commits along its first parent. Move along it and the model shows the structure at that commit, with what the commit added or changed in red. Every part keeps the place it has today, so you can see what appeared where. Selecting a part darkens the commits that changed it.
 
 ## What it can and cannot know
 

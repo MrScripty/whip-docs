@@ -5,6 +5,8 @@
   import Code from './Code.svelte';
   import Following from './Following.svelte';
   import Glyph from './Glyph.svelte';
+  import Say from './Say.svelte';
+  import Story from './Story.svelte';
   import type { Session } from './session.svelte.ts';
 
   let { session }: { session: Session } = $props();
@@ -72,10 +74,12 @@
   <header>
     <h2>{node.name}</h2>
     <p class="quiet about">
-      {#if inner}{roleOf(node)} with {inner}{:else}{roleOf(node)} of {lines(node.lines)}{/if}{#if node.change}<span class="changed">, {node.change === 'added' ? 'new' : 'changed'} since the last commit</span>{/if}
+      {#if inner}{roleOf(node)} with {inner}{:else}{roleOf(node)} of {lines(node.lines)}{/if}{#if node.change}<span class="changed">, {node.change === 'added' ? 'new' : 'changed'} {session.moment === null ? 'since the last commit' : 'in this commit'}</span>{/if}
     </p>
     {#if node.partial}<p class="quiet">Part of it could not be read, so something may be missing here.</p>{/if}
   </header>
+
+  <Say {session} />
 
   {#if session.followed}
     <Following {session} followed={session.followed} />
@@ -94,8 +98,11 @@
         </ul>
       </section>
     {/if}
-    {@render side('used', 'Used by', around.used)}
-    {@render side('relies', 'Relies on', around.relies)}
+    <Story {session} />
+    {#if node.parent !== null}
+      {@render side('used', 'Used by', around.used)}
+      {@render side('relies', 'Relies on', around.relies)}
+    {/if}
   {/if}
   {#if node.kind !== 'directory'}
     <Code {session} {node} />

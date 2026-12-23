@@ -16,7 +16,8 @@
     let made: SiteScene;
     try {
       made = new SiteScene(canvas, names, {
-        pick: (id) => session.select(id),
+        pick: (id, more) => (more && id !== null ? session.toggle(id) : session.select(id)),
+        pickNote: (id) => session.read(id),
         pickValue: (step) => void session.follow(step, 'origin'),
         hover: () => {},
         wantInside: async (id) => {
@@ -46,6 +47,7 @@
     made.resize(host.clientWidth, host.clientHeight, devicePixelRatio);
     session.onopen = (project) => made.open(project);
     session.onpatch = (patch) => made.update(patch);
+    session.ontravel = (patch, home) => made.travel(patch, home);
     if (session.project) made.open(session.project);
     scene = made;
     if (import.meta.env.MODE === 'bridge') Object.assign(globalThis, { whipScene: made });
@@ -53,6 +55,7 @@
     return () => {
       session.onopen = () => {};
       session.onpatch = () => {};
+      session.ontravel = () => {};
       size.disconnect();
       still.removeEventListener('change', adapt);
       dark.removeEventListener('change', adapt);
@@ -62,6 +65,16 @@
 
   $effect(() => scene?.setInset(inset));
   $effect(() => scene?.select(session.selected));
+  $effect(() => scene?.choose(session.also));
+  $effect(() => {
+    const { project, notes, quote } = session;
+    if (!project) return;
+    const changed = (keys: string[]) => [...new Set(keys.map((key) => project.nearest(key).id))];
+    scene?.pin(
+      notes.map(({ quote: said, on }) => ({ id: said.id, text: said.text, on, changed: changed(said.outcomes.flatMap((outcome) => outcome.changed)) })),
+      quote,
+    );
+  });
   $effect(() => scene?.showTrace(session.followed?.trace ?? null));
 
   function key(event: KeyboardEvent): void {

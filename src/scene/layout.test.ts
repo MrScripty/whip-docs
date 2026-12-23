@@ -84,3 +84,12 @@ test('hundreds of siblings are placed quickly', () => {
   const filled = items.reduce((sum, item) => sum + item.r * item.r, 0) / (r * r);
   assert.ok(filled > 0.35, `only ${filled.toFixed(2)} of the ground is used`);
 });
+
+test('looking at another time leaves the places of today alone', () => {
+  const today = new Layout();
+  today.update(sample());
+  const before = JSON.stringify([...today.spots]);
+  const then = today.copy();
+  then.update(project([node(0, null, 'directory', ''), node(1, 0, 'file', 'a.ts')], []));
+  assert.equal(JSON.stringify([...today.spots]), before);
+});

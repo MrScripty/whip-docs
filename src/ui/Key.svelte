@@ -37,9 +37,10 @@
     <li><span style:background="var(--relies)"></span>What the selection relies on</li>
     <li><span style:background="var(--used)"></span>What uses the selection</li>
     <li><span style:background="var(--red)"></span>Changed since the last commit</li>
+    <li><span style:background="light-dark(#ffdf5e, #f2cf4a)"></span>What you said about it</li>
   </ul>
   <p>Work flows from left to right. Larger shapes hold more code.</p>
-  <p>Drag to move, scroll to go nearer, hold Shift and drag to turn.</p>
+  <p>Drag to move, scroll to go nearer, hold Shift and drag to turn. Hold Ctrl and choose to pick several parts.</p>
 </div>
 
 <style>
