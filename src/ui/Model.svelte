@@ -135,6 +135,7 @@
 <div class="model" bind:this={host}>
   <div
     class="walk"
+    style:right="{inset * 100}%"
     bind:this={walk}
     tabindex="0"
     role="tree"
