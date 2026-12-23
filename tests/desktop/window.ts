@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 const WINDOWS = process.platform === 'win32';
+/** The first start on a new Windows machine takes 11 s when nothing else happens there. */
+const OPENING = 120_000;
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 
 /** The real program in a real window, driven through WebDriver on a screen of its own. */
@@ -46,7 +48,7 @@ export class Window {
     const window = () => new Window(session, running, home);
     for (let tries = 0; !session; tries += 1) {
       try {
-        const reply = await send<{ sessionId: string }>(`${driver}/session`, 'POST', { capabilities });
+        const reply = await send<{ sessionId: string }>(`${driver}/session`, 'POST', { capabilities }, OPENING);
         session = `${driver}/session/${reply.sessionId}`;
       } catch (cause) {
         // A driver that is there and does not answer will not do so later.
@@ -114,8 +116,8 @@ export class Window {
   }
 }
 
-async function send<T>(address: string, method: string, body?: unknown): Promise<T> {
-  const reply = await fetch(address, { method, signal: AbortSignal.timeout(30_000), ...(body ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) });
+async function send<T>(address: string, method: string, body?: unknown, patience = 30_000): Promise<T> {
+  const reply = await fetch(address, { method, signal: AbortSignal.timeout(patience), ...(body ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) });
   const { value } = (await reply.json()) as { value: T & { error?: string; message?: string } };
   if (!reply.ok) throw new Error(`${value.error}: ${value.message}`);
   return value;
