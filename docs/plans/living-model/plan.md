@@ -115,6 +115,25 @@ source files is shown whole, half of them unread: it opened in 13 s and stayed a
 per frame, and a file in it was read 2 s after it was chosen. The WebKitGTK window ran
 at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 
+Later work made opening and following faster. The machine was busy, so the version
+before and the one after took turns under the same load, two or three times each. The
+answers of the backend were the same to the byte.
+
+| What | Before | After |
+| --- | --- | --- |
+| Open 2,160 files, until the model is on screen | 5.8 to 8.6 s | 2.3 to 3.6 s |
+| Open 8,897 files | 27 to 32 s | 12 to 16 s |
+| Open 24,154 files, 12,000 of them read | 36 to 43 s | 16 to 20 s |
+| The backend's part of 8,897 files, on a quieter machine | 9.1 to 9.8 s | 2.6 to 3.4 s |
+| An edit in 8,897 files, until the interface hears of it (median) | 3.6 to 4.4 s | 0.8 to 0.9 s |
+| The same on a quieter machine | 1.8 to 2.1 s | 0.5 to 0.7 s |
+| One step along the timeline there (median) | 1.5 to 3.9 s | 0.9 to 1.1 s |
+| Looking inside a function there (median) | 174 to 379 ms | 124 to 148 ms |
+| Most memory the backend used for 8,897 files | 716 to 722 MB | 533 to 539 MB |
+
+After an edit in that project the window still stands still for up to about a second
+while the machine is this busy.
+
 ## Acceptance
 
 | Id | Claim | Evidence | Status |

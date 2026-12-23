@@ -1,6 +1,9 @@
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt, HashSet};
+use std::cell::{Cell, RefCell};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::thread::{Scope, ScopedJoinHandle};
 
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 
 use super::shape::*;
 use super::*;
@@ -12,30 +15,49 @@ const MAX_VISITS: usize = 400_000;
 /// Enough for `MAX_DEPTH` nested expressions in an unoptimised build.
 const STACK: usize = 32 << 20;
 
-/// Reads value flow for one analysed file. `source` is the text it was analysed from.
+thread_local! {
+    /// Whether this thread was started with `STACK`.
+    static DEEP: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Starts a thread on which `read` runs directly. One for many files is much faster
+/// than one for each.
+pub fn deep_thread<'scope, T: Send + 'scope>(
+    scope: &'scope Scope<'scope, '_>,
+    work: impl FnOnce() -> T + Send + 'scope,
+) -> std::io::Result<ScopedJoinHandle<'scope, T>> {
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn_scoped(scope, || {
+            DEEP.set(true);
+            work()
+        })
+}
+
+/// Reads value flow for one analysed file. `source` is the text it was analysed from
+/// and `tree` what it was parsed into, if it could be.
 ///
 /// Expressions nest, so reading recurses. It runs on a stack of known size instead of
 /// trusting whatever the caller has left.
-pub fn read(source: &str, analysis: &FileAnalysis) -> FileFlow {
-    std::thread::scope(|scope| {
-        let reader = std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(scope, || {
-                let mut reader = Reader::new(source, analysis);
-                if analysis.identity.dialect == Dialect::Svelte5 {
-                    reader.component(source);
-                } else {
-                    reader.region(source, analysis.identity.dialect, 0);
-                }
-                reader.out
-            });
-        reader
-            .ok()
-            .and_then(|reader| reader.join().ok())
-            .unwrap_or(FileFlow {
-                truncated: true,
-                ..FileFlow::default()
-            })
+pub fn read(source: &str, analysis: &FileAnalysis, tree: Option<&Tree>) -> FileFlow {
+    let walk = || {
+        let mut reader = Reader::new(source, analysis);
+        if analysis.identity.dialect == Dialect::Svelte5 {
+            reader.component(source, tree?);
+        } else {
+            reader.visit(tree?.root_node());
+        }
+        reader.out.settle();
+        Some(reader.out)
+    };
+    let flow = if DEEP.get() {
+        catch_unwind(AssertUnwindSafe(walk)).ok()
+    } else {
+        std::thread::scope(|scope| deep_thread(scope, walk).ok()?.join().ok())
+    };
+    flow.flatten().unwrap_or(FileFlow {
+        truncated: true,
+        ..FileFlow::default()
     })
 }
 
@@ -48,6 +70,7 @@ pub(super) struct Reader<'s> {
     by_name: HashMap<usize, Ix>,
     callable: HashMap<(usize, usize), Ix>,
     methods: Vec<bool>,
+    names: RefCell<HashSet<Name>>,
     scopes: Vec<HashMap<String, Path>>,
     owner: Option<Ix>,
     function: Option<usize>,
@@ -98,6 +121,7 @@ impl<'s> Reader<'s> {
                         })
                 })
                 .collect(),
+            names: RefCell::default(),
             scopes: vec![HashMap::new()],
             owner: None,
             function: None,
@@ -131,15 +155,7 @@ impl<'s> Reader<'s> {
     }
 
     /// A Svelte component: scripts first, because the template uses their names.
-    fn component(&mut self, source: &'s str) {
-        let mut parser = Parser::new();
-        if parser.set_language(&Dialect::Svelte5.language()).is_err() {
-            return;
-        }
-        let Some(tree) = parse_bounded(&mut parser, source) else {
-            self.out.truncated = true;
-            return;
-        };
+    fn component(&mut self, source: &'s str, tree: &Tree) {
         let (mut scripts, mut template) = (Vec::new(), Vec::new());
         let mut script_dialect = Dialect::JavaScript;
         let mut pending = vec![tree.root_node()];
@@ -233,26 +249,37 @@ impl<'s> Reader<'s> {
         text(node, self.source)
     }
 
+    /// The one copy of a name.
+    fn name(&self, written: &str) -> Name {
+        let mut names = self.names.borrow_mut();
+        if let Some(known) = names.get(written) {
+            return known.clone();
+        }
+        let name = Name::from(written);
+        names.insert(name.clone());
+        name
+    }
+
     fn lookup(&self, name: &str) -> Path {
         self.scopes
             .iter()
             .rev()
             .find_map(|scope| scope.get(name))
             .cloned()
-            .unwrap_or_else(|| Path::of(Root::Name(name.to_owned())))
+            .unwrap_or_else(|| Path::of(Root::Name(self.name(name))))
     }
 
     /// The reference a dotted type name spells.
     fn dotted(&self, name: &str) -> Path {
         let mut parts = name.split('.');
         let mut path = self.lookup(parts.next().unwrap_or(name));
-        path.rest.extend(parts.map(str::to_owned));
+        path.rest.extend(parts.map(|part| self.name(part)));
         path
     }
 
     /// Records that a local name stands for something other than a slot.
     pub(super) fn hide(&mut self, name: &str) {
-        let path = Path::of(Root::Name(name.to_owned()));
+        let path = Path::of(Root::Name(self.name(name)));
         self.scopes
             .last_mut()
             .expect("file scope")
@@ -761,7 +788,7 @@ impl<'s> Reader<'s> {
                         let sources = reader.visit(value);
                         let path = Path {
                             root: Root::This,
-                            rest: vec![reader.text(name).to_owned()],
+                            rest: vec![reader.name(reader.text(name))],
                         };
                         reader.write(path, sources, value, name);
                     }
@@ -1274,7 +1301,7 @@ impl<'s> Reader<'s> {
                     if let (Some(mut callee), Some(name)) =
                         (self.path(object), field(call, &["function"]))
                     {
-                        callee.rest.push(self.text(name).to_owned());
+                        callee.rest.push(self.name(self.text(name)));
                         let arguments = argument_nodes(call, self.dialect);
                         return vec![self.record_call(call, callee, false, &arguments)];
                     }
@@ -1325,9 +1352,10 @@ impl<'s> Reader<'s> {
                 }
                 path.rest.extend(inner.rest);
             } else if property.kind() == "template_type" || property.kind() == "generic_name" {
-                path.rest.push(type_name(property, self.source)?);
+                path.rest
+                    .push(self.name(&type_name(property, self.source)?));
             } else {
-                path.rest.push(self.text(property).to_owned());
+                path.rest.push(self.name(self.text(property)));
             }
             return (path.rest.len() <= 8).then_some(path);
         }
@@ -1415,7 +1443,7 @@ impl<'s> Reader<'s> {
             sources
                 .into_iter()
                 .next()
-                .unwrap_or_else(|| Path::of(Root::Name(String::new())))
+                .unwrap_or_else(|| Path::of(Root::Name("".into())))
         });
         let arguments = argument_nodes(node, self.dialect);
         let passed = self.passed_on(&callee);
@@ -1443,15 +1471,15 @@ impl<'s> Reader<'s> {
             return None;
         }
         match (&callee.root, &callee.rest[..]) {
-            (Root::Name(name), []) if matches!(name.as_str(), "Some" | "Ok" | "Err") => {
+            (Root::Name(name), []) if matches!(&**name, "Some" | "Ok" | "Err") => {
                 Some(Passed::Argument)
             }
             (Root::Name(name), [new])
-                if new == "new" && matches!(name.as_str(), "Box" | "Arc" | "Rc") =>
+                if &**new == "new" && matches!(&**name, "Box" | "Arc" | "Rc") =>
             {
                 Some(Passed::Argument)
             }
-            (_, [before @ .., last]) if RUST_PASSING.contains(&last.as_str()) => {
+            (_, [before @ .., last]) if RUST_PASSING.contains(&&**last) => {
                 Some(Passed::Receiver(Path {
                     root: callee.root.clone(),
                     rest: before.to_vec(),
@@ -1615,7 +1643,7 @@ impl<'s> Reader<'s> {
                 && is_identifier(tokens[at + 1].kind())
                 && path.rest.len() < 8
             {
-                path.rest.push(self.text(tokens[at + 1]).to_owned());
+                path.rest.push(self.name(self.text(tokens[at + 1])));
                 at += 2;
             }
             let called = tokens.get(at).is_some_and(|next| {
@@ -1696,7 +1724,7 @@ fn is_type_kind(kind: &DeclarationKind) -> bool {
 /// `super` is a name the linker resolves through the declared base types.
 fn receiver(kind: &str) -> Root {
     match kind {
-        "super" | "super_expression" | "base_expression" => Root::Name("super".to_owned()),
+        "super" | "super_expression" | "base_expression" => Root::Name("super".into()),
         _ => Root::This,
     }
 }

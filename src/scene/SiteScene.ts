@@ -143,6 +143,8 @@ export class SiteScene {
 
   private project: Project | null = null;
   private layout = new Layout();
+  /** Parts not yet where they belong; `null` when that has to be found out. */
+  private underway: readonly number[] | null = null;
   /** Places on the ground, moving towards where the layout wants them. */
   private readonly places = new Map<number, Spot>();
   private settling = 0;
@@ -224,6 +226,7 @@ export class SiteScene {
     this.project = project;
     this.layout = new Layout();
     this.layout.update(project);
+    this.underway = null;
     this.forgetRelations();
     for (const map of [this.places, this.openness, this.focus, this.warm, this.insides]) map.clear();
     this.asked.clear();
@@ -245,6 +248,7 @@ export class SiteScene {
   update(patch: Patch): void {
     if (!this.project) return;
     this.layout.update(this.project);
+    this.underway = null;
     this.forgetRelations();
     this.leave(patch.gone);
     const now = performance.now();
@@ -273,6 +277,7 @@ export class SiteScene {
     this.layout = this.home.copy();
     if (home) this.home = null;
     this.layout.update(this.project);
+    this.underway = null;
     this.forgetRelations();
     this.leave(patch.gone);
     this.insides.clear();
@@ -574,13 +579,16 @@ export class SiteScene {
     return at;
   }
 
+  /** Brings everything nearer to where it belongs. Returns whether there is way to go. */
   private takePlaces(share: number): boolean {
-    let moving = false;
-    for (const [id, want] of this.layout.spots) {
+    const under: number[] = [];
+    for (const id of this.underway ?? this.layout.spots.keys()) {
+      const want = this.layout.spots.get(id);
+      if (!want) continue;
       const place = this.places.get(id);
       if (!place) {
         this.places.set(id, { ...want, r: share === 1 ? want.r : want.r * 0.2 });
-        moving = true;
+        under.push(id);
         continue;
       }
       const [dx, dz, dr] = [want.x - place.x, want.z - place.z, want.r - place.r];
@@ -591,9 +599,10 @@ export class SiteScene {
       place.x += dx * share;
       place.z += dz * share;
       place.r += dr * share;
-      moving = true;
+      under.push(id);
     }
-    return moving;
+    this.underway = under;
+    return under.length > 0;
   }
 
   // Emphasis --------------------------------------------------------------------

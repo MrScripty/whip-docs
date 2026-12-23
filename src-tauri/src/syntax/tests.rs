@@ -1,4 +1,8 @@
 use super::*;
+
+fn analyze_file(path: &str, source: &str, dialect: Dialect) -> FileAnalysis {
+    super::analyze_file(path, source, dialect).0
+}
 use std::path::PathBuf;
 
 fn fixture(path: &str) -> String {
@@ -1431,7 +1435,7 @@ fn assert_inventory(file: &FileAnalysis, expected: &[(&str, DeclarationKind, Opt
                     .name
                     .as_str()
             });
-            (d.name.as_str(), d.kind.clone(), parent)
+            (d.name.as_str(), d.kind, parent)
         })
         .collect();
     assert_eq!(actual, expected, "{:?}", file.diagnostics);

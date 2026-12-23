@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{EdgeKind, Kind, StepKind, Unread};
+use crate::syntax::{DeclarationKind, Dialect};
 use crate::words;
 
 /// A part of the project. The number is its identity for as long as the project is
@@ -21,13 +22,15 @@ pub struct Node {
     pub parent: Option<u32>,
     pub kind: Kind,
     /// The word its language uses: `struct`, `component`, `field`.
-    pub role: Option<String>,
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub role: Option<DeclarationKind>,
     pub name: String,
     pub line: u32,
     pub end_line: u32,
     /// How much code it holds. Shapes are sized by it.
     pub lines: u32,
-    pub language: Option<String>,
+    #[cfg_attr(test, ts(type = "string | null"))]
+    pub language: Option<Dialect>,
     /// Some of it could not be read.
     pub partial: bool,
     /// Set for a file that is shown without its parts. `lines` is a guess then.

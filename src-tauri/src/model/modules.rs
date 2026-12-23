@@ -1,6 +1,6 @@
 //! Finds the file, package or folder that an import names, by each language's rules.
 
-use std::collections::{HashMap, HashSet};
+use foldhash::{HashMap, HashMapExt, HashSet};
 use std::sync::Arc;
 
 use super::record::FileRecord;

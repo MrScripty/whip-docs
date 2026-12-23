@@ -85,6 +85,14 @@ test('hundreds of siblings are placed quickly', () => {
   assert.ok(filled > 0.35, `only ${filled.toFixed(2)} of the ground is used`);
 });
 
+test('a few large parts among many small ones leave room for all', () => {
+  const items = Array.from({ length: 400 }, (_, id) => ({ id, r: id % 50 === 0 ? 30 + id / 20 : 0.6 + (id % 9) / 3 }));
+  const { spots } = arrange(items, items.slice(1).map((item) => [item.id % 5 === 0 ? 50 : 0, item.id, 1 + (item.id % 4)] as const));
+  const placed = [...spots.values()];
+  const met = placed.flatMap((a, at) => placed.slice(at + 1).filter((b) => Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r - 0.001));
+  assert.equal(met.length, 0);
+});
+
 test('looking at another time leaves the places of today alone', () => {
   const today = new Layout();
   today.update(sample());

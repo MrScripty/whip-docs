@@ -153,6 +153,39 @@ fn an_edit_arrives_as_a_patch_that_keeps_every_other_identity() {
 }
 
 #[test]
+fn an_edit_leaves_what_differs_elsewhere_alone() {
+    let folder = Folder::new("elsewhere");
+    let first = "export function a() { return 1; }\n";
+    for path in ["a.ts", "b.ts", "deep/[c].ts", "deep/d.ts"] {
+        folder.write(path, first);
+    }
+    folder.git(&["init", "-q"]);
+    folder.git(&["add", "."]);
+    folder.git(&["commit", "-qm", "first"]);
+    folder.write("a.ts", "export function a() { return 2; }\n");
+    let (project, events) = folder.open();
+    let change = |path: &str| part(&project, path).and_then(|node| node.change);
+    assert_eq!(change("a.ts"), Some(Change::Modified));
+
+    // A name that Git would otherwise take for a pattern.
+    folder.write("deep/[c].ts", "export function a() { return 3; }\n");
+    next_patch(&events);
+    assert_eq!(change("deep/[c].ts"), Some(Change::Modified));
+    assert_eq!(change("a.ts"), Some(Change::Modified));
+    assert_eq!(change("b.ts"), None);
+
+    folder.write("a.ts", first);
+    next_patch(&events);
+    assert_eq!(change("a.ts"), None);
+    assert_eq!(change("deep/[c].ts"), Some(Change::Modified));
+
+    std::fs::remove_dir_all(folder.0.join("deep")).unwrap();
+    while project.scene().removed != ["deep/[c].ts", "deep/d.ts"] {
+        next_patch(&events);
+    }
+}
+
+#[test]
 fn traces_and_source_are_addressed_by_what_was_shown() {
     let folder = Folder::new("ask");
     folder.write(

@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use crate::process::{self, ProcessError};
 
+/// The project folder itself: git runs there, so paths are relative to it.
+pub const EVERYTHING: &str = ".";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_OUTPUT: u64 = 256 << 20;
 const MAX_BLOB: usize = 1 << 20;
@@ -76,8 +78,13 @@ impl Git {
     }
 
     pub fn tree(&self, commit: &str) -> Result<Tree, GitError> {
-        // Paths are relative to the project folder because git runs there.
-        let output = self.run(&["ls-tree", "-r", "-z", commit, "--", "."], None)?;
+        self.tree_of(commit, &[EVERYTHING])
+    }
+
+    /// The files of a commit at or below the given paths.
+    pub fn tree_of(&self, commit: &str, among: &[&str]) -> Result<Tree, GitError> {
+        let arguments = [&["ls-tree", "-r", "-z", commit, "--"], among].concat();
+        let output = self.run(&arguments, None)?;
         Ok(output
             .split(|b| *b == 0)
             .filter_map(|entry| {
@@ -115,20 +122,18 @@ impl Git {
         Ok(commits.filter_map(commit).collect())
     }
 
-    /// Files that differ from the last commit, tracked or not.
-    pub fn unclean(&self) -> Result<Vec<String>, GitError> {
-        let output = self.run(
-            &[
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--no-renames",
-                "-uall",
-                "--",
-                ".",
-            ],
-            None,
-        )?;
+    /// Files that differ from the last commit, tracked or not, at or below the given
+    /// paths. Git may have to read every file it is asked about.
+    pub fn unclean(&self, among: &[&str]) -> Result<Vec<String>, GitError> {
+        let status = [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "-uall",
+            "--",
+        ];
+        let output = self.run(&[&status, among].concat(), None)?;
         Ok(output
             .split(|b| *b == 0)
             .filter_map(|entry| std::str::from_utf8(entry).ok()?.get(3..))
@@ -179,6 +184,7 @@ impl Git {
         let mut command = Command::new("git");
         command
             .args(["-c", "core.quotepath=off", "--no-optional-locks"])
+            .arg("--literal-pathspecs")
             .args(arguments)
             .current_dir(&self.root)
             .env("GIT_TERMINAL_PROMPT", "0")

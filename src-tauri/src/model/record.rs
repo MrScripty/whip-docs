@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
-use crate::flow::{self, FileFlow, Ix, Root, Slot, SlotKind};
+use crate::flow::{self, FileFlow, Ix, Name, Root, Slot, SlotKind};
 use crate::syntax::{self, Coverage, DeclarationKind, Dialect, FileAnalysis, RelationKind};
 
 /// What a part is. The interface gives each its own shape.
@@ -58,7 +58,7 @@ pub struct Symbol {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeUse {
     pub owner: Option<u32>,
-    pub name: String,
+    pub name: Name,
 }
 
 /// Why a file is shown without what is in it.
@@ -90,8 +90,8 @@ pub struct FileRecord {
 
 impl FileRecord {
     pub fn read(path: &str, source: &str, dialect: Dialect) -> Self {
-        let analysis = syntax::analyze_file(path, source, dialect);
-        let mut flow = flow::read(source, &analysis);
+        let (analysis, tree) = syntax::analyze_file(path, source, dialect);
+        let mut flow = flow::read(source, &analysis, tree.as_ref());
         let lines = Lines::new(source);
         let (mut symbols, enclosing) = symbols(source, &analysis, &flow, &lines);
         assigned_fields(&mut symbols, &enclosing, &mut flow);
@@ -266,7 +266,7 @@ fn symbols(
             name: name.to_owned(),
             key: String::new(),
             kind,
-            role: declaration.kind.clone(),
+            role: declaration.kind,
             parent: None,
             declaration: Some(at),
             line: lines.at(declaration.range.start_byte),
@@ -380,9 +380,9 @@ fn symbols(
 
 /// `self.store = Store()` declares a field in languages without field declarations.
 fn assigned_fields(symbols: &mut Vec<Symbol>, enclosing: &[Option<u32>], flow: &mut FileFlow) {
-    let mut known: HashMap<(u32, String), Option<Ix>> = symbols
+    let mut known: HashMap<(u32, Name), Option<Ix>> = symbols
         .iter()
-        .filter_map(|s| Some(((s.parent?, s.name.clone()), None)))
+        .filter_map(|s| Some(((s.parent?, Name::from(s.name.as_str())), None)))
         .collect();
     for write in &flow.writes {
         let (Root::This, [name]) = (&write.access.path.root, &write.access.path.rest[..]) else {
@@ -406,7 +406,7 @@ fn assigned_fields(symbols: &mut Vec<Symbol>, enclosing: &[Option<u32>], flow: &
                 let slot = flow.slots.len() as Ix;
                 flow.slots.push(Slot {
                     kind: SlotKind::Local,
-                    name: name.clone(),
+                    name: name.to_string(),
                     owner: write.access.owner,
                     declaration: None,
                     position: None,
@@ -420,7 +420,7 @@ fn assigned_fields(symbols: &mut Vec<Symbol>, enclosing: &[Option<u32>], flow: &
                 hash_words(&write.text, &mut hasher);
                 known.insert((owner, name.clone()), Some(slot));
                 symbols.push(Symbol {
-                    name: name.clone(),
+                    name: name.to_string(),
                     key: format!("{}.{name}", symbols[owner as usize].key),
                     kind: Kind::Data,
                     role: DeclarationKind::Field,
@@ -530,6 +530,7 @@ fn type_uses(source: &str, analysis: &FileAnalysis, enclosing: &[Option<u32>]) -
         .enumerate()
         .map(|(ix, d)| (d.id.as_str(), ix))
         .collect();
+    let mut names: HashSet<Name> = HashSet::new();
     let mut seen = HashSet::new();
     let mut uses = Vec::new();
     for fact in &analysis.relations {
@@ -549,14 +550,17 @@ fn type_uses(source: &str, analysis: &FileAnalysis, enclosing: &[Option<u32>]) -
             if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
                 continue;
             }
-            let found = TypeUse {
-                owner,
-                name: name.to_owned(),
-            };
+            let name = names.get(name).cloned().unwrap_or_else(|| {
+                let name = Name::from(name);
+                names.insert(name.clone());
+                name
+            });
+            let found = TypeUse { owner, name };
             if seen.insert(found.clone()) {
                 uses.push(found);
             }
         }
     }
+    uses.shrink_to_fit();
     uses
 }

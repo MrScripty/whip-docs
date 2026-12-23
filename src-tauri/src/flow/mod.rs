@@ -11,7 +11,12 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
-pub use walk::read;
+use std::sync::Arc;
+
+pub use walk::{deep_thread, read};
+
+/// A name as written. A file keeps each of its names once, however often it is used.
+pub type Name = Arc<str>;
 
 /// Index into one file's declarations, slots or calls.
 pub type Ix = u32;
@@ -24,7 +29,7 @@ pub enum Root {
     /// The receiver: `self` or `this`.
     This,
     /// A name with no local binding in scope.
-    Name(String),
+    Name(Name),
     /// The result of a call.
     Call(Ix),
 }
@@ -33,7 +38,7 @@ pub enum Root {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Path {
     pub root: Root,
-    pub rest: Vec<String>,
+    pub rest: Vec<Name>,
 }
 
 impl Path {
@@ -157,4 +162,36 @@ pub struct FileFlow {
     pub writes: Vec<Write>,
     /// The bounded reader stopped before the end of the file.
     pub truncated: bool,
+}
+
+impl FileFlow {
+    /// Gives back the room that lists were given to grow. A project keeps a great many.
+    fn settle(&mut self) {
+        fn paths(paths: &mut Vec<Path>) {
+            paths.shrink_to_fit();
+            for path in paths {
+                path.rest.shrink_to_fit();
+            }
+        }
+        self.functions.shrink_to_fit();
+        for function in &mut self.functions {
+            paths(&mut function.returns);
+        }
+        self.slots.shrink_to_fit();
+        for slot in &mut self.slots {
+            paths(&mut slot.sources);
+        }
+        self.calls.shrink_to_fit();
+        for call in &mut self.calls {
+            call.callee.rest.shrink_to_fit();
+            call.arguments.shrink_to_fit();
+            for argument in &mut call.arguments {
+                paths(&mut argument.sources);
+            }
+        }
+        self.reads.shrink_to_fit();
+        for read in &mut self.reads {
+            read.path.rest.shrink_to_fit();
+        }
+    }
 }

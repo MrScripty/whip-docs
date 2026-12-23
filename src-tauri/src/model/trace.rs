@@ -1,6 +1,7 @@
 //! Follows values: inside one function, and across calls through the project.
 
-use std::collections::{HashMap, VecDeque};
+use foldhash::{HashMap, HashMapExt};
+use std::collections::VecDeque;
 
 use serde::Serialize;
 
@@ -691,7 +692,7 @@ fn spelled(record: &FileRecord, path: &Path) -> String {
             crate::syntax::Dialect::Rust | crate::syntax::Dialect::Python => "self".to_owned(),
             _ => "this".to_owned(),
         },
-        Root::Name(name) => name.clone(),
+        Root::Name(name) => name.to_string(),
         Root::Call(call) => {
             let callee = &record.flow.calls[*call as usize].callee;
             let depth = matches!(callee.root, Root::Call(_));
@@ -708,7 +709,7 @@ fn spelled(record: &FileRecord, path: &Path) -> String {
         }
     };
     std::iter::once(root)
-        .chain(path.rest.iter().cloned())
+        .chain(path.rest.iter().map(|part| part.to_string()))
         .collect::<Vec<_>>()
         .join(".")
 }

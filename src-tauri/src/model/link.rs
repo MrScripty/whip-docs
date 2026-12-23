@@ -4,12 +4,13 @@
 //! *inferred* when the project has only one thing it could be. Everything else is
 //! counted as outside the project or unresolved, never drawn.
 
-use std::collections::HashMap;
+use foldhash::{HashMap, HashMapExt};
+use std::sync::Arc;
 
 use super::modules::{family, Family, Manifests, Module, Modules};
 use super::record::{FileRecord, Kind};
 use super::{Edge, EdgeKind, End, Link, Resolution};
-use crate::flow::{Ix, Path, Root, SlotKind};
+use crate::flow::{Ix, Name, Path, Root, SlotKind};
 use crate::syntax::DeclarationKind;
 
 const DEPTH: usize = 12;
@@ -56,22 +57,20 @@ pub struct Linker<'a> {
     bases: HashMap<u32, Vec<u32>>,
     /// Implementation blocks written away from their type.
     implements: HashMap<u32, u32>,
-    types: Types,
+    types: Arc<Types>,
 }
 
 impl<'a> Linker<'a> {
     pub fn new(files: &'a [&'a FileRecord], offsets: &'a [u32], manifests: &'a Manifests) -> Self {
         let modules = Modules::new(files, manifests);
-        let imports = (0..)
-            .zip(files)
-            .map(|(ix, file)| {
-                let find = |i: &crate::flow::Import| {
-                    let (module, rest) = modules.find(ix, file, &i.module, i.nesting);
-                    Import { module, rest }
-                };
-                file.flow.imports.iter().map(find).collect()
-            })
-            .collect();
+        let imports = super::in_parallel(files.len(), |ix| {
+            let file = files[ix];
+            let find = |i: &crate::flow::Import| {
+                let (module, rest) = modules.find(ix as u32, file, &i.module, i.nesting);
+                Import { module, rest }
+            };
+            file.flow.imports.iter().map(find).collect()
+        });
         let mut top = vec![HashMap::<&str, Vec<u32>>::new(); files.len()];
         let mut members: HashMap<u32, HashMap<&str, Vec<u32>>> = HashMap::new();
         let mut qualified: HashMap<(Family, &str, &str), Vec<u32>> = HashMap::new();
@@ -137,7 +136,7 @@ impl<'a> Linker<'a> {
             methods,
             bases: HashMap::new(),
             implements: HashMap::new(),
-            types: Types::default(),
+            types: Arc::default(),
         };
         for (ix, block) in implementations {
             let name = &linker.symbol(block).name;
@@ -174,29 +173,30 @@ impl<'a> Linker<'a> {
     }
 
     /// Reuses types settled for exactly these files.
-    pub fn with_types(mut self, types: Types) -> Self {
+    pub fn with_types(mut self, types: Arc<Types>) -> Self {
         self.types = types;
         self
     }
 
-    pub fn settle_types(&mut self) -> Types {
+    pub fn settle_types(&mut self) -> Arc<Types> {
         let unknown = |count: fn(&FileRecord) -> usize| -> Vec<Vec<Option<Target>>> {
             self.files.iter().map(|f| vec![None; count(f)]).collect()
         };
-        self.types = Types {
+        self.types = Arc::new(Types {
             slots: unknown(|f| f.flow.slots.len()),
             calls: unknown(|f| f.flow.calls.len()),
-        };
+        });
         for _ in 0..ROUNDS {
             let found = super::in_parallel(self.files.len(), |ix| self.round(ix as u32));
+            let types = Arc::make_mut(&mut self.types);
             let mut settled = false;
             for (ix, (slots, calls)) in found.into_iter().enumerate() {
                 settled |= !slots.is_empty() || !calls.is_empty();
                 for (at, target) in slots {
-                    self.types.slots[ix][at] = Some(target);
+                    types.slots[ix][at] = Some(target);
                 }
                 for (at, target) in calls {
-                    self.types.calls[ix][at] = Some(target);
+                    types.calls[ix][at] = Some(target);
                 }
             }
             if !settled {
@@ -507,7 +507,7 @@ impl<'a> Linker<'a> {
         depth: usize,
     ) -> Option<Target> {
         if written.starts_with("crate.") || written.starts_with("super.") {
-            let mut parts = written.split('.').map(str::to_owned);
+            let mut parts = written.split('.').map(Name::from);
             let path = Path {
                 root: Root::Name(parts.next()?),
                 rest: parts.collect(),
@@ -600,10 +600,9 @@ impl<'a> Linker<'a> {
 
     fn target(&self, file: u32, owner: Option<u32>, path: &Path, depth: usize) -> Option<Target> {
         if let Root::Name(first) = &path.root {
-            if self.family(file) == Family::Rust && matches!(first.as_str(), "crate" | "super") {
-                let written =
-                    std::iter::once(first.as_str()).chain(path.rest.iter().map(String::as_str));
-                let written = written.collect::<Vec<_>>().join("::");
+            if self.family(file) == Family::Rust && matches!(&**first, "crate" | "super") {
+                let written = std::iter::once(first).chain(&path.rest);
+                let written = written.map(|part| &**part).collect::<Vec<_>>().join("::");
                 let record = self.files[file as usize];
                 let (module, rest) = self.modules.find(file, record, &written, 0);
                 let import = Import { module, rest };
@@ -640,7 +639,7 @@ impl<'a> Linker<'a> {
                 let mut receiver = path.clone();
                 receiver.rest.pop();
                 let known = self.type_of(file, owner, &receiver, 0).is_some();
-                if known || COMMON.contains(&name.as_str()) {
+                if known || COMMON.contains(&&**name) {
                     return Resolution::Unknown;
                 }
                 (&self.methods, name)
@@ -648,7 +647,7 @@ impl<'a> Linker<'a> {
             (Root::Name(name), None) => (&self.functions, name),
             _ => return Resolution::Unknown,
         };
-        match index.get(&(family, name.as_str())).map(Vec::as_slice) {
+        match index.get(&(family, &**name)).map(Vec::as_slice) {
             Some([only]) => Resolution::Link(Link {
                 end: End::Symbol(*only),
                 exact: false,

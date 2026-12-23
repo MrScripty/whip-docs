@@ -109,7 +109,7 @@ export function siblingPulls(project: Project): Map<number, Pull[]> {
     for (const child of project.children(id)) measure(child, at + 1);
   };
   measure(project.top.id, 0);
-  const sums = new Map<number, Map<string, [number, number, number]>>();
+  const sums = new Map<number, Map<number, [number, number, number]>>();
   for (const edge of project.edges.values()) {
     let from: number | null | undefined = edge.from;
     let to: number | null | undefined = edge.to;
@@ -126,9 +126,10 @@ export function siblingPulls(project: Project): Map<number, Pull[]> {
       above = parent(from);
     }
     if (above === null || from === to) continue;
-    const pairs = sums.get(above) ?? new Map<string, [number, number, number]>();
+    const pairs = sums.get(above) ?? new Map<number, [number, number, number]>();
     sums.set(above, pairs);
-    const key = `${from}>${to}`;
+    // One number for both: ids stay far below this.
+    const key = from * 0x4000000 + to;
     const pair = pairs.get(key);
     const weight = edge.kind === 'import' ? 0.5 : 1;
     if (pair) pair[2] += weight;
@@ -174,7 +175,7 @@ export function levels(ids: readonly number[], pulls: readonly Pull[]): Map<numb
 }
 
 /** Reads an index that is known to be there. */
-function at(list: Float64Array | Int32Array, index: number): number {
+function at(list: Float64Array, index: number): number {
   return list[index] ?? 0;
 }
 
@@ -185,6 +186,10 @@ interface Bodies {
   r: Float64Array;
   /** By left edge; kept between rounds because it hardly changes. */
   order: Int32Array;
+  /** The same in that order, only while pushing apart. */
+  inX: Float64Array;
+  inZ: Float64Array;
+  inR: Float64Array;
 }
 
 export function arrange(items: readonly Item[], pulls: readonly Pull[], wide = 1): { spots: Map<number, Spot>; r: number } {
@@ -211,6 +216,9 @@ export function arrange(items: readonly Item[], pulls: readonly Pull[], wide = 1
     z: new Float64Array(size),
     r: Float64Array.from(items, (item) => item.r),
     order: Int32Array.from(items, (_, i) => i),
+    inX: new Float64Array(size),
+    inZ: new Float64Array(size),
+    inR: new Float64Array(size),
   };
   const { x, z, r } = bodies;
   const flow = new Float64Array(size).fill(NaN);
@@ -235,7 +243,7 @@ export function arrange(items: readonly Item[], pulls: readonly Pull[], wide = 1
     }
   }
   const gap = 0.24 + 0.05 * Math.sqrt(area / size);
-  const rounds = keep ? 60 : Math.min(160, 80 + size);
+  const rounds = keep ? 60 : Math.min(100, 50 + size);
   for (let round = 0; round < rounds; round += 1) {
     const heat = 1 - round / rounds;
     for (const [a, b, strength] of springs) {
@@ -261,7 +269,11 @@ export function arrange(items: readonly Item[], pulls: readonly Pull[], wide = 1
     separate(bodies, gap);
   }
   // Only collisions decide the end, so that nothing overlaps.
-  for (let round = 0; round < 60; round += 1) if (!separate(bodies, gap * 0.8)) break;
+  for (let round = 0; round < 200 && separate(bodies, gap * 0.8) > gap * 0.5; round += 1) {
+    if (round < 60) continue;
+    // Too crowded to sort out in place, so everything makes a little room.
+    for (let i = 0; i < size; i += 1) { x[i] = at(x, i) * 1.002; z[i] = at(z, i) * 1.002; }
+  }
 
   const centre = keep ? { x: 0, z: 0 } : enclosingCentre(bodies);
   let around = 0;
@@ -273,33 +285,36 @@ export function arrange(items: readonly Item[], pulls: readonly Pull[], wide = 1
   return { spots, r: around };
 }
 
-/** Pushes overlapping bodies apart. Returns whether any did overlap. */
-function separate({ x, z, r, order }: Bodies, gap: number): boolean {
-  const left = (i: number) => at(x, i) - at(r, i);
-  for (let i = 1; i < order.length; i += 1) {
-    const moving = at(order, i);
-    const edge = left(moving);
-    let to = i;
-    while (to > 0 && left(at(order, to - 1)) > edge) {
-      order[to] = at(order, to - 1);
-      to -= 1;
-    }
-    order[to] = moving;
+/**
+ * Pushes overlapping bodies apart. Returns by how much the worst did overlap. Most of the time an
+ * arrangement takes is spent here, so it works on copies that lie in order in memory.
+ */
+function separate(bodies: Bodies, gap: number): number {
+  const { order, inX, inZ, inR } = bodies;
+  const size = order.length;
+  sortByLeftEdge(bodies);
+  for (let i = 0; i < size; i += 1) {
+    const body = order[i] as number;
+    inX[i] = bodies.x[body] as number;
+    inZ[i] = bodies.z[body] as number;
+    inR[i] = bodies.r[body] as number;
   }
-  let overlapped = false;
-  for (let i = 0; i < order.length; i += 1) {
-    const a = at(order, i);
-    const ra = at(r, a);
-    for (let j = i + 1; j < order.length; j += 1) {
-      const b = at(order, j);
-      const rb = at(r, b);
-      const beyond = at(x, b) - rb - at(x, a) - ra;
+  let worst = 0;
+  for (let i = 0; i < size; i += 1) {
+    const ra = inR[i] as number;
+    let xa = inX[i] as number;
+    let za = inZ[i] as number;
+    for (let j = i + 1; j < size; j += 1) {
+      const rb = inR[j] as number;
+      const xb = inX[j] as number;
+      const beyond = xb - rb - xa - ra;
       // Sorted by left edge: nothing further right can touch, bar drift this round.
       if (beyond > gap * 4) break;
       if (beyond > gap) continue;
       const wanted = ra + rb + gap;
-      let dx = at(x, b) - at(x, a);
-      let dz = at(z, b) - at(z, a);
+      const zb = inZ[j] as number;
+      let dx = xb - xa;
+      let dz = zb - za;
       let square = dx * dx + dz * dz;
       if (square >= wanted * wanted) continue;
       if (square < 1e-8) {
@@ -308,17 +323,36 @@ function separate({ x, z, r, order }: Bodies, gap: number): boolean {
         square = dx * dx + dz * dz;
       }
       const distance = Math.sqrt(square);
-      overlapped = true;
+      worst = Math.max(worst, wanted - distance);
       const push = (wanted - distance) / distance;
       // Small things make way for large ones.
       const share = (rb * rb) / (ra * ra + rb * rb);
-      x[a] = at(x, a) - dx * push * share;
-      z[a] = at(z, a) - dz * push * share;
-      x[b] = at(x, b) + dx * push * (1 - share);
-      z[b] = at(z, b) + dz * push * (1 - share);
+      xa -= dx * push * share;
+      za -= dz * push * share;
+      inX[j] = xb + dx * push * (1 - share);
+      inZ[j] = zb + dz * push * (1 - share);
     }
+    const body = order[i] as number;
+    // Whoever comes later no longer looks at this one.
+    bodies.x[body] = xa;
+    bodies.z[body] = za;
   }
-  return overlapped;
+  return worst;
+}
+
+function sortByLeftEdge({ x, r, order }: Bodies): void {
+  for (let i = 1; i < order.length; i += 1) {
+    const moving = order[i] as number;
+    const edge = (x[moving] as number) - (r[moving] as number);
+    let to = i;
+    while (to > 0) {
+      const before = order[to - 1] as number;
+      if ((x[before] as number) - (r[before] as number) <= edge) break;
+      order[to] = before;
+      to -= 1;
+    }
+    order[to] = moving;
+  }
 }
 
 /** Steps towards whatever is furthest away, by less each time (Bădoiu and Clarkson). */
