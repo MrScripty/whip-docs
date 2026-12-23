@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { TauriArchitectureBackend } from '../../backends/TauriArchitectureBackend';
   import type { FileRelationGraphSnapshotDto, GraphSnapshotDto } from '../../backends/TauriArchitectureBackend';
@@ -11,6 +11,7 @@
   import { fixtureFiles, fixtureSymbols, fixtureSources } from './fileWorkspaceFixture';
   import { WorkspaceLoader } from './workspaceLoading';
   import { toggleExpansion, isBatchKey, EXPANSION_HELP, MAX_EXPANDED_SYMBOLS } from './expansion';
+  import { symbolNavigation, type GraphNavigationKey } from './keyboardNavigation';
   import { DirectoryGraphScene } from '../graph-v0/ThreeDirectoryGraphScene';
   import { fileRelationSnapshotToRenderGraph, buildSelectionIndex, selectionNeighborhood, emptyGraphNeighborhood, selectionDistanceByNodeId, visibleEdgeIdsForRelationDetails } from '../graph-v0';
   import type { RenderGraph, RenderGraphNode, DirectoryGraphSceneSelection, LayoutAlgorithmId, FocusedFileLayoutAlgorithmId, FocusedCircularBundlingMode, DirectoryGraphEdgeStyle, DirectoryGraphLeafEdgeStyle, FileRelationDetail } from '../graph-v0';
@@ -97,7 +98,7 @@
   $effect(() => {
     if (!scene) return;
     if (!renderGraph || !overlay) { scene.clearGraph(); return; }
-    scene.updateGraph(renderGraph, { layoutAlgorithm: layout, focusedFileLayoutAlgorithm: focusedLayout, focusedCircularBundlingMode: bundling, edgeStyle, rootEdgeStyle, leafDirectoryEdgeStyle: leafEdgeStyle, selectedNodeId: baseSelectedId, selectedEdgeId: edgeSelectedId, nodeDistanceById: distance, highlightedNodeIds: neighborhood.highlightedNodeIds, highlightedEdgeIds: neighborhood.highlightedEdgeIds, labeledNodeIds: neighborhood.labeledNodeIds, visibleEdgeIds: visibleEdges, onSelect: selectBase });
+    scene.updateGraph(renderGraph, { layoutAlgorithm: layout, focusedFileLayoutAlgorithm: focusedLayout, focusedCircularBundlingMode: bundling, edgeStyle, rootEdgeStyle, leafDirectoryEdgeStyle: leafEdgeStyle, selectedNodeId: baseSelectedId, selectedEdgeId: edgeSelectedId, nodeDistanceById: distance, highlightedNodeIds: neighborhood.highlightedNodeIds, highlightedEdgeIds: neighborhood.highlightedEdgeIds, labeledNodeIds: neighborhood.labeledNodeIds, visibleEdgeIds: visibleEdges, onSelect: selectBase, onNavigate: navigateGraph });
     scene.updateSymbols(overlay, selectedId, selectNode);
   });
   $effect(() => { if(edgeSelectedId && !visibleEdges.has(edgeSelectedId)) edgeSelectedId=null; });
@@ -175,6 +176,28 @@
     const draft=drafts.get(id);kind=draft?.kind??'original';parentId=draft?.parentId??'';text=draft?.text??'';notice='';
   }
   function symbolsFor(file:RenderGraphNode) {return symbolsByPath.get(file.path)??[];}
+  function navigateGraph(key:GraphNavigationKey):boolean {
+    if(busy||saving)return true;
+    const file=selectedBase;
+    if(file?.kind!=='file')return false;
+    const symbols=symbolsFor(file);
+    const action=symbolNavigation(key,expanded.has(file.id),selectedId,symbols.map(symbol=>symbol.id));
+    if(!action)return false;
+    if(action.kind==='expand') {
+      toggleFile(file);
+      if(expanded.has(file.id)&&symbols[0]) {
+        selectNode(symbols[0].id);
+        void tick().then(()=>{if(baseSelectedId===file.id&&selectedId)scene?.focusSymbols(file.id);});
+      }
+    } else if(action.kind==='collapse') {
+      toggleFile(file);
+      scene?.focusFileNeighborhood(file.id);
+    } else if(action.kind==='select') {
+      selectNode(action.id);
+      void tick().then(()=>{if(selectedId===action.id)scene?.focusSelection();});
+    }
+    return true;
+  }
   function toggleFile(file:RenderGraphNode,all=false) {
     if(saving||busy)return;
     const next=toggleExpansion(expanded,file.id,expansionCandidates,all);
@@ -259,7 +282,7 @@
       {#if !renderGraph&&!busy}<div class="graph-empty">{#if !nativeAvailable}<p>Open a local repository in the desktop app.</p><a href="?preview=mixed">Mixed-language fixture</a> · <a href="?preview=1">Legacy Rust fixture</a>{:else}Choose a local repository to begin.{/if}</div>{/if}
       {#if busy}<div class="graph-empty">Loading workspace…</div>{/if}
       <div class="graph-legend"><span><i class="legend-file"></i>File</span><span><i class="legend-type"></i>Directory / type</span><span><i class="legend-callable"></i>Callable</span><span>Focus: incoming / outgoing / mutual</span></div>
-      <div class="graph-note">Graph keys: arrows navigate directories · Tab toggles directory focus · . centers selection · R fits</div>
+      <div class="graph-note">Arrows navigate · Enter opens files / symbols · Backspace returns one level · Tab toggles directory focus · . centers selection · R fits</div>
     </section>
     <aside class="inspector" aria-label="Selection inspector">
       {#if selected}

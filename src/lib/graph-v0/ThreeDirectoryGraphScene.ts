@@ -1,5 +1,6 @@
 import { SymbolSceneLayer } from '../intent-graph/SymbolSceneLayer';
 import type { SymbolOverlay } from '../intent-graph/symbolOverlay';
+import { adjacentSelection, isGraphNavigationKey, type GraphNavigationKey } from '../intent/keyboardNavigation';
 import {
   AmbientLight,
   BoxGeometry,
@@ -224,6 +225,7 @@ const FILE_ICON_BY_EXTENSION = new Map<string, string>([
 ]);
 
 export class DirectoryGraphScene {
+  private navigationCallback: DirectoryGraphSceneOptions['onNavigate'];
   private readonly scene = new Scene();
   private readonly symbols: SymbolSceneLayer;
   private readonly camera = new PerspectiveCamera(
@@ -288,7 +290,7 @@ export class DirectoryGraphScene {
     this.selectionScene.background = new Color(cssColorHex(this.container, '--scene-selection-background'));
     this.container.append(this.renderer.domElement);
     this.renderer.domElement.tabIndex = 0;
-    this.renderer.domElement.setAttribute('aria-label', 'File graph. Drag to orbit, scroll to zoom; arrow keys navigate directories, Tab focuses a directory, period centers selection.');
+    this.renderer.domElement.setAttribute('aria-label', 'File graph. Drag to orbit, scroll to zoom; arrows navigate, Enter opens directory files or file symbols, Backspace returns one level, Tab focuses a directory, period centers selection.');
     this.symbols = new SymbolSceneLayer(container, id => this.nodeEntries.get(id)?.mesh);
     this.scene.add(this.symbols.group);
     this.scene.add(this.edgeGroup, this.nodeGroup, this.labelGroup);
@@ -312,6 +314,7 @@ export class DirectoryGraphScene {
 
   updateGraph(graph: RenderGraph, options: DirectoryGraphSceneOptions): void {
     this.selectionCallback = options.onSelect ?? null;
+    this.navigationCallback = options.onNavigate;
     const layoutOptionsKey = stableLayoutOptionsKey(options.layoutOptions);
     const edgeStyle = options.edgeStyle ?? 'straight';
     const rootEdgeStyle = options.rootEdgeStyle ?? edgeStyle;
@@ -392,6 +395,7 @@ export class DirectoryGraphScene {
     this.activeNodeDistanceById = this.activeVisibleEdgeIds = null;
     this.focusedDirectoryView = this.cameraTransition = this.dragState = null;
     this.selectionCallback = null;
+    this.navigationCallback = undefined;
   }
 
   fitGraph(): void { this.frameBounds(this.currentLayoutBounds); }
@@ -400,7 +404,18 @@ export class DirectoryGraphScene {
     if (symbol) this.frameBounds({ center: symbol, radius: 6 });
     else this.frameNode(this.activeSelectedNodeId ?? this.currentGraph?.rootNodeId ?? '');
   }
-  focusSymbols(): void { this.frameBounds(this.symbols.bounds()); }
+  focusSymbols(fileId?: string): void { this.symbols.synchronize(); this.frameBounds(this.symbols.bounds(fileId)); }
+  focusFileNeighborhood(fileId: string): void {
+    const file = this.graphNodeById(fileId);
+    const parent = file?.parentId ? this.graphNodeById(file.parentId) : null;
+    const entries = (parent?.childIds ?? [fileId])
+      .filter(id => this.graphNodeById(id)?.kind === 'file')
+      .flatMap(id => {
+        const entry = this.nodeEntries.get(id);
+        return entry ? [{ ...entry.position, position: entry.mesh.position }] : [];
+      });
+    this.frameBounds(layoutBoundsForEntries(entries));
+  }
   toggleDirectoryFocus(): void { this.toggleFocusedDirectoryView(); }
 
   private rebuildGraph(
@@ -827,24 +842,24 @@ export class DirectoryGraphScene {
   private toggleFocusedDirectoryView(): void {
     if (this.focusedDirectoryView) {
       const directoryNodeId = this.focusedDirectoryView.directoryNodeId;
-      this.exitFocusedDirectoryView();
-      this.frameNode(directoryNodeId);
+      this.selectGraphNode(directoryNodeId);
       return;
     }
 
     const directoryNodeId = this.focusDirectoryNodeId();
 
     if (directoryNodeId) {
-      this.enterFocusedDirectoryView(directoryNodeId);
+      const fileId = this.enterFocusedDirectoryView(directoryNodeId);
+      if (fileId) this.selectionCallback?.({ kind: 'node', id: fileId });
     }
   }
 
-  private enterFocusedDirectoryView(directoryNodeId: string): void {
+  private enterFocusedDirectoryView(directoryNodeId: string): string | null {
     const directoryNode = this.graphNodeById(directoryNodeId);
     const directoryEntry = this.nodeEntries.get(directoryNodeId);
 
     if (!directoryNode || directoryNode.kind === 'file' || !directoryEntry) {
-      return;
+      return null;
     }
 
     const fileNodeIds = directoryNode.childIds.filter((childId) => {
@@ -853,7 +868,7 @@ export class DirectoryGraphScene {
     });
 
     if (fileNodeIds.length === 0) {
-      return;
+      return null;
     }
 
     this.exitFocusedDirectoryView();
@@ -950,6 +965,7 @@ export class DirectoryGraphScene {
       { center, radius },
       forward.multiplyScalar(-1),
     );
+    return fileNodeIds[0];
   }
 
   private exitFocusedDirectoryView(): void {
@@ -1437,6 +1453,23 @@ export class DirectoryGraphScene {
       this.recordPreferredChildDirectory(nextNodeId);
       this.selectGraphNode(nextNodeId, this.navigationBoundsForNode(nextNodeId, currentDirectory));
     }
+  }
+
+  private navigateFileSelection(key: GraphNavigationKey): boolean {
+    const node = this.activeSelectedNodeId ? this.graphNodeById(this.activeSelectedNodeId) : null;
+    if (node?.kind !== 'file' || !node.parentId) return false;
+    if (key === 'Backspace') {
+      this.selectGraphNode(node.parentId);
+    } else if (key !== 'Enter') {
+      const parent = this.graphNodeById(node.parentId);
+      const files = parent?.childIds.filter(id => this.graphNodeById(id)?.kind === 'file') ?? [];
+      const id = adjacentSelection(files, node.id, key);
+      if (id) {
+        this.selectionCallback?.({ kind: 'node', id });
+        this.focusFileNeighborhood(id);
+      }
+    }
+    return true;
   }
 
   private recordPreferredChildDirectory(nodeId: string): void {
@@ -2140,6 +2173,24 @@ export class DirectoryGraphScene {
       return;
     }
 
+    if (isGraphNavigationKey(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      if (event.repeat && (event.key === 'Enter' || event.key === 'Backspace')) return;
+      if (this.navigationCallback?.(event.key)) return;
+      if (this.navigateFileSelection(event.key)) return;
+      if (event.key === 'Enter') {
+        // Directory entry also selects its first file, ready for arrow navigation.
+        const directoryId = this.focusDirectoryNodeId();
+        if (directoryId) {
+          const fileId = this.enterFocusedDirectoryView(directoryId);
+          if (fileId) this.selectionCallback?.({ kind: 'node', id: fileId });
+        }
+      } else {
+        this.navigateDirectorySelection(event.key === 'Backspace' ? 'ArrowUp' : event.key);
+      }
+      return;
+    }
+
     if (event.key === '.') {
       const focusNodeId = this.activeSelectedNodeId ?? this.currentGraph?.rootNodeId ?? null;
 
@@ -2158,11 +2209,6 @@ export class DirectoryGraphScene {
       event.preventDefault();
       this.toggleFocusedDirectoryView();
       return;
-    }
-
-    if (isDirectoryNavigationKey(event.key)) {
-      event.preventDefault();
-      this.navigateDirectorySelection(event.key);
     }
   };
 
@@ -2560,10 +2606,6 @@ function edgeConnectsNodeSet(edge: EdgeSceneEntry, nodeId: string, connectedNode
 
 function vectorFromPosition(position: LayoutNodePosition): Vector3 {
   return new Vector3(position.position.x, position.position.y, position.position.z);
-}
-
-function isDirectoryNavigationKey(key: string): key is 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' {
-  return key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight';
 }
 
 function visibleSelectionIdForObject(object: Object3D | undefined): number | null {
