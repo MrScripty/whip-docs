@@ -64,7 +64,14 @@ export async function show(folder: Folder, programs?: string, alone = false): Pr
   const complaints: string[] = [];
   page.on('pageerror', (error) => complaints.push(error.message));
   page.on('console', (message) => {
-    if (message.type() === 'error') complaints.push(message.text());
+    // The browser reports a refusal without saying of what. That is told below.
+    if (message.type() === 'error' && !message.text().includes('status of 422')) complaints.push(message.text());
+  });
+  page.on('response', async (response) => {
+    if (response.status() !== 422) return;
+    const refusal = await response.text().catch(() => 'an answer that was lost');
+    // A part may vanish between seeing it and asking about it. The interface expects that.
+    if (!refusal.includes('"code":"gone"')) complaints.push(`${response.request().postData()} was refused: ${refusal}`);
   });
   await page.goto(`${address}&open=${encodeURIComponent(folder.path)}`);
   return {
