@@ -49,8 +49,19 @@ jobs:
       - if: matrix.target
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: npx tauri build --bundles ${{ matrix.bundles }} ${{ matrix.target && format('--target {0}', matrix.target) }}
+      - if: runner.os == 'Windows'
+        name: Let tests reach the web view
+        shell: pwsh
+        run: |
+          # The driver must be of the same version as the web view, whose test port only opens by policy.
+          $view = (Get-ChildItem 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application' -Directory | Where-Object Name -match '^\d+\.' | Select-Object -Last 1).Name
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$view/edgedriver_win64.zip" -OutFile "$env:RUNNER_TEMP\driver.zip"
+          Expand-Archive "$env:RUNNER_TEMP\driver.zip" "$env:RUNNER_TEMP\driver"
+          "EDGEWEBDRIVER=$env:RUNNER_TEMP\driver" >> $env:GITHUB_ENV
+          reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' /v whip-docs.exe /t REG_SZ /d '--remote-debugging-port=0' /f
       - if: runner.os != 'macOS'
         name: It works in its own window
+        timeout-minutes: 10
         run: |
           cargo install tauri-driver --version 2.0.6 --locked --quiet
           node --experimental-strip-types --test "tests/desktop/*.test.ts"
@@ -76,7 +87,7 @@ jobs:
   # The package was made on an Intel Mac, so its other half has yet to run.
   silicon:
     needs: package
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v5
