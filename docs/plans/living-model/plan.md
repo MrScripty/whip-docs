@@ -137,9 +137,10 @@ computer instead. It worked from the panel, and its events are the ones in the t
 WebKitGTK does not pass live messages on to screen readers, so on Linux the program
 announces them itself. Orca was heard to say when an agent started and when it finished.
 
-Pumas 0.9.0 is not released, so it was built from its source at `5293ea56` and run
-with a library of its own. The agent found the model, changed the function it was
-asked about in 36 s, and the outcome was kept beside the quote.
+Pumas 0.9.0 is still a draft release without files, so it was built from its source, last
+at `fed373f0`, where its version is 0.9.0, and run with a library of its own. The agent
+found the model, changed the function it was asked about, and the outcome was kept beside
+the quote. That took 93 s, and 36 s in a run before at `5293ea56`.
 
 ## Re-plan triggers
 

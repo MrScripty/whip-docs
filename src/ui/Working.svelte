@@ -32,7 +32,7 @@
     <p>
       {#if run.status === null}
         {run.agent} is
-        {run.doing ? DOING[run.doing.kind] : 'starting'}
+        {run.doing ? DOING[run.doing.kind] : 'at work'}
         {#if run.doing?.kind !== 'running' && where(run)}<button type="button" onclick={() => session.select(where(run)?.id ?? null)}>{where(run)?.name}</button>{/if}
       {:else}
         {run.agent}
