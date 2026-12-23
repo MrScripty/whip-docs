@@ -477,7 +477,9 @@ impl<'a> Linker<'a> {
         if declared.kind.is_type() {
             return Some(Target::Symbol(symbol));
         }
-        self.types.slots[self.file_of(symbol) as usize][declared.slot? as usize].clone()
+        // Names are also looked up before any type is settled.
+        let slots = self.types.slots.get(self.file_of(symbol) as usize)?;
+        slots.get(declared.slot? as usize)?.clone()
     }
 
     fn find_slot_type(&self, file: u32, slot: Ix) -> Option<Target> {

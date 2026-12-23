@@ -264,3 +264,12 @@ fn keys_survive_edits_elsewhere_and_digests_point_at_the_change() {
         .collect();
     assert_eq!(changed, ["S.y"]);
 }
+
+#[test]
+fn a_base_may_be_named_through_a_value_whose_type_is_not_known_yet() {
+    let model = build(&[(
+        "a.py",
+        "class Kit:\n    pass\n\nkit = Kit()\n\nclass User(kit.Model):\n    pass\n",
+    )]);
+    has(&model, &["a.py#kit Call a.py#Kit"]);
+}
