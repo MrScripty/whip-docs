@@ -18,6 +18,9 @@
     return stops;
   });
 
+  const nowhere = $derived(followed.way === 'origin' ? 'Nothing in this project passes a value here.' : 'It goes no further in this project.');
+  $effect(() => session.tell(`Following ${name}. ${followed.trace.steps.length <= 1 ? nowhere : `${followed.trace.steps.length} steps.`}`));
+
   const WORD: Record<Step['kind'], string> = {
     parameter: 'taken in as',
     local: 'kept as',
@@ -47,9 +50,7 @@
     <button type="button" aria-pressed={followed.way === 'use'} onclick={() => session.follow(followed.step, 'use')}>Where it goes</button>
   </div>
   {#if followed.trace.steps.length <= 1}
-    <p class="quiet">
-      {followed.way === 'origin' ? 'Nothing in this project passes a value here.' : 'It goes no further in this project.'}
-    </p>
+    <p class="quiet">{nowhere}</p>
   {:else}
     <ol>
       {#each stops as stop, at (at)}

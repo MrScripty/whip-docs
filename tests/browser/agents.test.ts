@@ -88,6 +88,8 @@ test('a terminal is followed only while that is wanted', async () => {
   await page.getByRole('navigation', { name: 'Where you are' }).getByRole('button').first().click();
   const settings = join(folder.path, '.claude/settings.local.json');
   const choice = page.getByLabel(/Show Claude Code at work/);
+  assert.equal(await choice.isChecked(), false);
+  assert.deepEqual([settings, join(folder.path, '.whip/live')].filter(existsSync), []);
   await choice.check();
   await until(() => existsSync(settings));
   await choice.uncheck();

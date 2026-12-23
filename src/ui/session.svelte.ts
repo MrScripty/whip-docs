@@ -119,6 +119,11 @@ export class Session {
     return stop;
   }
 
+  /** Has a screen reader say what a live region now holds. */
+  tell(news: string): void {
+    if (news) this.link.say(news);
+  }
+
   async choose(): Promise<void> {
     const path = await this.attempt(() => this.link.chooseFolder());
     if (path) await this.open(path);

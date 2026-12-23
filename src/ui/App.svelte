@@ -67,6 +67,8 @@
     else return;
     event.preventDefault();
   }
+
+  $effect(() => session.tell(session.trouble ?? ''));
 </script>
 
 <svelte:window bind:innerWidth={width} onkeydown={press} />

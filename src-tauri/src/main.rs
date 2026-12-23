@@ -12,6 +12,30 @@ fn request(service: State<'_, Service>, request: Request) -> Result<Reply, Refus
     service.handle(request)
 }
 
+/// Has a screen reader say something. Only WebKitGTK needs this: it does not pass on what
+/// changes in a page's live regions, as the web views of other systems do.
+#[tauri::command]
+fn say(window: tauri::WebviewWindow, text: String) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::glib::subclass::SignalId;
+        use gtk::prelude::*;
+        let speaking = window.clone();
+        // Fails only when the window is closing.
+        let _ = window.run_on_main_thread(move || {
+            let Some(voice) = speaking.gtk_window().ok().and_then(|w| w.accessible()) else {
+                return;
+            };
+            // Systems from before 2023 do not know it.
+            if SignalId::lookup("announcement", voice.type_()).is_some() {
+                voice.emit_by_name::<()>("announcement", &[&text]);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    drop((window, text));
+}
+
 fn main() {
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -25,7 +49,7 @@ fn main() {
             whip_docs::process::on_quit(move || program.exit(0));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![request])
+        .invoke_handler(tauri::generate_handler![request, say])
         .build(tauri::generate_context!());
     match built {
         Ok(app) => app.run(|app, event| {

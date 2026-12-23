@@ -32,7 +32,7 @@ export class Folder {
   }
 
   remove(): void {
-    rmSync(this.path, { recursive: true, force: true });
+    rmSync(this.path, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 }
 
@@ -43,11 +43,13 @@ export interface Shown {
   close(): Promise<void>;
 }
 
-/** Shows a folder in a real browser, with the real backend behind it. Programs in `programs` are found first. */
-export async function show(folder: Folder, programs?: string): Promise<Shown> {
+/** Shows a folder in a real browser, with the real backend behind it. Programs in `programs` are found first;
+    `alone` hides those that the person at this computer has installed. */
+export async function show(folder: Folder, programs?: string, alone = false): Promise<Shown> {
+  const own = alone ? { PATH: '/usr/bin:/bin', HOME: folder.path } : process.env;
   const bridge = spawn(process.env.WHIP_BRIDGE ?? 'target/debug/whip-bridge', ['dist-bridge'], {
     stdio: ['ignore', 'pipe', 'inherit'],
-    env: { ...process.env, PATH: [programs, process.env.PATH].filter(Boolean).join(delimiter) },
+    env: { ...process.env, ...own, PATH: [programs, own.PATH].filter(Boolean).join(delimiter) },
   });
   const address = await new Promise<string>((resolve, reject) => {
     createInterface(bridge.stdout).once('line', resolve);
