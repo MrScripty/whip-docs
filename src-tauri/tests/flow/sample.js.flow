@@ -1,0 +1,13 @@
+import "./store" ["save>save", "open>openStore"] alias=None *=false re=false
+import "./again" [] alias=None *=true re=true
+import "./make" ["make>build"] alias=None *=false re=true
+base Counter < Base
+fn constructor(start#0:) -> None q=None returns []
+fn add(by#0:) -> None q=None returns [call1]
+call0 constructor super([$start])
+call1 add save([@.count], [$by])
+write constructor @.count = [$start]
+write add @.count = [$by]
+write - module.exports = [Counter]
+read add @.count
+read - Counter

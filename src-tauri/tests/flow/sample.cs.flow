@@ -1,0 +1,24 @@
+import "System" [] alias=None *=true re=false
+import "A.B" ["Save>Put"] alias=None *=false re=false
+base A < B
+base A < IC
+fn A(x#0:int) -> None q=None returns []
+fn Go(x#0:int, y#1:string, r#2:) -> Some("int") q=None returns [$a $b]
+fn E(q#0:int) -> Some("int") q=None returns [call5]
+let -/n : Some("int") = [] decl=n
+let -/P : Some("int") = [] decl=P
+let Go/a : None = [call0] decl=a
+let Go/b : Some("int") = [call1] decl=b
+let Go/c : Some("int") = [] decl=c
+let Go/q : None = [store] decl=-
+let Go/z : None = [call3] decl=z
+let Go/i : None = [$r] decl=-
+call0 Go Make([$x], [$n])
+call1 Go @.Other([$a])
+call2 Go store.Save([$y], k[$a], [$q $b])
+call3 Go Store([$a]) new
+call4 Go Put([$i])
+call5 E Help([$q])
+write Go @.n = [$b]
+write Go $n = []
+read Go $n

@@ -1,0 +1,19 @@
+import "react" ["default>React"] alias=None *=false re=false
+import "./panel" ["Panel>Panel"] alias=None *=false re=false
+base P < Q
+base P < R
+base X < Y
+base X < Z
+default App
+fn App(title#0:, items#0:) -> None q=None returns [call2 call4]
+let App/n : None = [call0] decl=n
+let App/setN : None = [call0] decl=setN
+let App/x : None = [] decl=x
+let App/i : None = [$items] decl=i
+let -/a : Some("number") = [] decl=a
+call0 App useState([])
+call1 App $setN([$x])
+call2 App Panel(title[$title], count[$n], onPick[call1]) new
+call3 App Row(key[$i.id], item[$i]) new
+call4 App $items.map([call3])
+read App $i.id

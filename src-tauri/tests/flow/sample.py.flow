@@ -1,0 +1,22 @@
+import ".store" ["save>put", "Store>Store"] alias=None *=false re=false
+import "os.path" [] alias=Some("p") *=false re=false
+import "sys" [] alias=Some("sys") *=false re=false
+base A < B
+fn go(x#0:, y#1:, args#2:, k#3:int, kw#4:) -> Some("int") q=None returns [$a $q]
+let -/n : Some("int") = [] decl=n
+let go/b : None = [call0] decl=b
+let go/a : None = [call0] decl=a
+let go/z : None = [call1] decl=z
+let go/w : None = [$x] decl=-
+let go/i : None = [call3] decl=-
+let go/f : None = [call5] decl=-
+let go/q : None = [$b] decl=-
+call0 go make([$x], [@.n])
+call1 go Store([$a])
+call2 go $z.save([$y], k[$a], [$args])
+call3 go range([$x])
+call4 go put([$i])
+call5 go open([$x])
+write go @.n = [$b]
+write go @.n = []
+read go @.n

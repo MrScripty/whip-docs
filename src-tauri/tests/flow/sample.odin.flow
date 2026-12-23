@@ -1,0 +1,16 @@
+import "../store" [] alias=Some("store") *=false re=false
+fn go(s#0:A, x#1:int, y#2:) -> None q=None returns [$a $b]
+let go/a : None = [call0] decl=a
+let go/b : None = [call0] decl=-
+let go/c : Some("int") = [call1] decl=c
+let go/v : None = [items] decl=-
+let go/i : None = [items] decl=-
+call0 go make_it([$x], [$s.n])
+call1 go other([$a])
+call2 go store.save([$y], [$a])
+call3 go put([$v])
+write go $s.n = [$b]
+write go $s.n = []
+write go r = [$b]
+read go $s.n
+read go items

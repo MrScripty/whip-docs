@@ -81,6 +81,17 @@ fn text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
     &source[node.byte_range()]
 }
 
+/// One parse with a fixed time budget, so no file can hold the application.
+pub(crate) fn parse_bounded(parser: &mut Parser, source: &str) -> Option<tree_sitter::Tree> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut stop = |_: &tree_sitter::ParseState| Instant::now() >= deadline;
+    parser.parse_with_options(
+        &mut |byte, _| source.as_bytes().get(byte..).unwrap_or_default(),
+        None,
+        Some(ParseOptions::new().progress_callback(&mut stop)),
+    )
+}
+
 fn parse_region(
     file: &mut FileAnalysis,
     source: &str,
@@ -106,13 +117,7 @@ fn parse_region(
         file.identity.coverage = Coverage::Unavailable;
         return;
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let mut stop = |_: &tree_sitter::ParseState| Instant::now() >= deadline;
-    let tree = parser.parse_with_options(
-        &mut |byte, _| source.as_bytes().get(byte..).unwrap_or_default(),
-        None,
-        Some(ParseOptions::new().progress_callback(&mut stop)),
-    );
+    let tree = parse_bounded(&mut parser, source);
     let Some(tree) = tree else {
         diagnostic(
             file,

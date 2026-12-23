@@ -1,0 +1,22 @@
+import "./x" ["c>c", "a>b", "default>def"] alias=None *=false re=false
+import "../y" [] alias=Some("ns") *=false re=false
+import "./z" [] alias=Some("q") *=false re=false
+base A < B
+fn constructor(x#0:number) -> None q=None returns []
+fn go(p#0:string, k#1:, r#1:, rest#2:T) -> Some("number") q=None returns [$a $b2]
+fn arrow(x#0:number) -> None q=None returns [call5]
+let -/n : None = [] decl=n
+let go/a : None = [call1] decl=a
+let go/b2 : None = [call1] decl=b2
+let go/z : None = [call2 $p] decl=z
+let go/q : None = [$z] decl=q
+let go/s : None = [$p $a] decl=s
+let go/i : None = [$rest] decl=-
+call0 constructor super([$x])
+call1 go make([$p], [@.n])
+call2 go Store([$a]) new
+call3 go $z.save([$p], [$a], [$q $b2])
+call4 go put([$i])
+call5 arrow fetchIt([$x])
+write go @.n = [$b2]
+read go @.n

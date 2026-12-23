@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -36,17 +36,17 @@ jobs:
           files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD")
           has() { grep -qE "$1" <<<"$files" && echo true || echo false; }
           {
-            echo "rust=$(has '^(src-tauri/|grammars/|Cargo\.|fixtures/|scripts/check$)')"
+            echo "rust=$(has '^(src-tauri/|grammars/|Cargo\.|\.cargo/|src/wire/|fixtures/|scripts/check$)')"
             echo "web=$(has '^(src/|tests/|fixtures/|index\.html|package|tsconfig|vite\.config|svelte\.config|eslint\.config|scripts/check$)')"
             echo "desktop=$(has '^(src-tauri/(src/(main|desktop)\.rs|Cargo\.toml|build\.rs|tauri\.conf\.json|capabilities/)|Cargo\.lock)')"
           } >>"$GITHUB_OUTPUT"
       - if: steps.scope.outputs.web == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - if: steps.scope.outputs.web == 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.desktop == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry/cache
@@ -63,9 +63,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: rust
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry/cache

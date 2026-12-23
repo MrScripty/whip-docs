@@ -1,0 +1,8 @@
+import "./row" ["default>Row"] alias=None *=false re=false
+default List
+fn List(items#0:, onPick#1:) -> None q=None returns [call2]
+let List/item : None = [$items] decl=item
+call0 List $onPick([$item])
+call1 List Row(item[$item], onClick[call0]) new
+call2 List $items.map([call1])
+read - List
