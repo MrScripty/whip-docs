@@ -21,6 +21,8 @@ fn main() {
                 // Fails only when the window is closing, and then nobody is listening.
                 let _ = window.emit("happened", event);
             })));
+            let program = app.handle().clone();
+            whip_docs::process::on_quit(move || program.exit(0));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![request])

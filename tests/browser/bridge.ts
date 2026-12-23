@@ -69,9 +69,12 @@ export async function show(folder: Folder, programs?: string): Promise<Shown> {
     page,
     complaints,
     async close() {
+      if (bridge.exitCode !== null) return;
       await browser.close();
       bridge.removeAllListeners('exit');
+      const ended = new Promise((resolve) => bridge.once('exit', resolve));
       bridge.kill();
+      await ended;
     },
   };
 }

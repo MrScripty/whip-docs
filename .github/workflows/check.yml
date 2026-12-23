@@ -38,7 +38,7 @@ jobs:
           {
             echo "rust=$(has '^(src-tauri/|grammars/|Cargo\.|\.cargo/|src/wire/|fixtures/|scripts/check$)')"
             echo "web=$(has '^(src/|tests/|fixtures/|index\.html|package|tsconfig|vite\.config|svelte\.config|eslint\.config|scripts/check$)')"
-            echo "browser=$(has '^(src/|public/|index\.html|src-tauri/src/|tests/browser/|package-lock\.json|Cargo\.lock|vite\.config|scripts/check$)')"
+            echo "browser=$(has '^(src/|public/|index\.html|src-tauri/(src|bridge)/|tests/browser/|package-lock\.json|Cargo\.lock|vite\.config|scripts/check$)')"
             echo "desktop=$(has '^(src-tauri/(src/main\.rs|Cargo\.toml|build\.rs|tauri\.conf\.json|capabilities/)|Cargo\.lock)')"
           } >>"$GITHUB_OUTPUT"
       - if: steps.scope.outputs.web == 'true' || steps.scope.outputs.browser == 'true'
