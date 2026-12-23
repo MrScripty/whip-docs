@@ -15,17 +15,19 @@
     "preview": "vite preview --host 127.0.0.1",
     "dev:desktop": "tauri dev",
     "build:desktop": "tauri build",
-    "lint": "eslint src vite.config.ts svelte.config.js eslint.config.mjs --max-warnings 0",
-    "typecheck": "tsc --project tsconfig.json --noEmit --pretty false",
-    "test:frontend": "node --experimental-strip-types --test",
+    "lint": "eslint src tests vite.config.ts svelte.config.js eslint.config.mjs --max-warnings 0",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings --output machine",
+    "test:frontend": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
+    "test:browser": "vite build --mode bridge --outDir dist-bridge --logLevel warn && cargo build --quiet --locked --no-default-features --features bridge --bin whip-bridge && node --experimental-strip-types --test --test-concurrency=1 \"tests/browser/*.test.ts\"",
     "test": "npm run test:frontend",
     "check": "npm run lint && npm run typecheck && npm run test:frontend",
     "setup": "git config core.hooksPath .githooks && npm ci"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@tauri-apps/api": "^2.9.0",
     "@tauri-apps/plugin-dialog": "^2.6.0",
-    "lucide-svelte": "^0.562.0",
     "svelte": "^5.55.4",
     "three": "^0.184.0"
   },
@@ -38,6 +40,8 @@
     "eslint": "^9.0.0",
     "eslint-plugin-svelte": "^3.0.0",
     "globals": "^16.0.0",
+    "playwright-core": "^1.66.1",
+    "svelte-check": "^4.8.2",
     "typescript": "~5.8.2",
     "typescript-eslint": "^8.0.0",
     "vite": "^6.2.0"

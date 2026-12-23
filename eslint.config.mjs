@@ -8,11 +8,11 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   ...svelte.configs.recommended,
   {
-    files: ['**/*.svelte'],
+    files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: tseslint.parser } },
   },
   {
-    ignores: ['dist/', 'src-tauri/target/', 'node_modules/', 'archive/'],
+    ignores: ['dist/', 'dist-bridge/', 'src-tauri/target/', 'node_modules/', 'archive/'],
   },
   {
     languageOptions: {

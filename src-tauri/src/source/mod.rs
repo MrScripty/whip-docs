@@ -1,4 +1,4 @@
-//! Validated source repository paths and snippet services.
+//! Reads source files from one folder and never from outside it.
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -131,23 +131,6 @@ impl ValidatedRepoPath {
         Ok(Self { canonical_path })
     }
 
-    pub fn parse_existing_cargo_repo(raw_path: impl AsRef<Path>) -> Result<Self, SourcePathError> {
-        let source_root = Self::parse_existing_source_root(raw_path)?;
-        source_root.require_cargo_manifest()?;
-        Ok(source_root)
-    }
-
-    pub fn require_cargo_manifest(&self) -> Result<(), SourcePathError> {
-        let manifest_path = self.canonical_path.join("Cargo.toml");
-        if !manifest_path.is_file() {
-            return Err(SourcePathError::MissingCargoManifest(
-                self.canonical_path.clone(),
-            ));
-        }
-
-        Ok(())
-    }
-
     pub fn as_path(&self) -> &Path {
         &self.canonical_path
     }
@@ -192,10 +175,6 @@ impl ValidatedRepoPath {
 
         Ok(canonical_child)
     }
-
-    pub fn display_path(&self) -> String {
-        self.canonical_path.to_string_lossy().into_owned()
-    }
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -208,8 +187,6 @@ pub enum SourcePathError {
     Canonicalize { path: PathBuf, message: String },
     #[error("source repository path is not a directory: {0}")]
     NotDirectory(PathBuf),
-    #[error("source repository path does not contain Cargo.toml: {0}")]
-    MissingCargoManifest(PathBuf),
     #[error("source child path must be relative to the repository root: {0}")]
     AbsoluteChildPath(PathBuf),
     #[error(
@@ -263,23 +240,6 @@ mod tests {
     }
 
     #[test]
-    fn valid_repo_path_canonicalizes_existing_cargo_repo() {
-        let repo = unique_temp_dir("valid-repo");
-        fs::create_dir_all(&repo).expect("create temp repo");
-        fs::write(repo.join("Cargo.toml"), "[package]\nname = \"fixture\"\n")
-            .expect("write manifest");
-
-        let validated =
-            ValidatedRepoPath::parse_existing_cargo_repo(&repo).expect("valid repo path");
-
-        assert!(validated.as_path().is_absolute());
-        assert_eq!(validated.as_path().file_name(), repo.file_name());
-        assert!(validated.display_path().contains("whip-docs-valid-repo"));
-
-        fs::remove_dir_all(repo).expect("cleanup temp repo");
-    }
-
-    #[test]
     fn source_root_accepts_directory_without_cargo_manifest() {
         let repo = unique_temp_dir("generic-source-root");
         fs::create_dir_all(&repo).expect("create temp repo");
@@ -295,30 +255,17 @@ mod tests {
 
     #[test]
     fn repo_path_rejects_parent_traversal() {
-        let error = ValidatedRepoPath::parse_existing_cargo_repo("../outside")
+        let error = ValidatedRepoPath::parse_existing_source_root("../outside")
             .expect_err("must reject traversal");
 
         assert_eq!(error, SourcePathError::Traversal);
     }
 
     #[test]
-    fn repo_path_rejects_directory_without_manifest() {
-        let repo = unique_temp_dir("missing-manifest");
-        fs::create_dir_all(&repo).expect("create temp repo");
-
-        let error = ValidatedRepoPath::parse_existing_cargo_repo(&repo)
-            .expect_err("must reject missing manifest");
-
-        assert!(matches!(error, SourcePathError::MissingCargoManifest(_)));
-
-        fs::remove_dir_all(repo).expect("cleanup temp repo");
-    }
-
-    #[test]
     fn repo_path_rejects_missing_path() {
         let repo = unique_temp_dir("missing-path");
 
-        let error = ValidatedRepoPath::parse_existing_cargo_repo(&repo)
+        let error = ValidatedRepoPath::parse_existing_source_root(&repo)
             .expect_err("must reject missing path");
 
         assert!(matches!(error, SourcePathError::Canonicalize { .. }));
@@ -331,7 +278,7 @@ mod tests {
         let file_path = repo.join("Cargo.toml");
         fs::write(&file_path, "[package]\nname = \"fixture\"\n").expect("write file");
 
-        let error = ValidatedRepoPath::parse_existing_cargo_repo(&file_path)
+        let error = ValidatedRepoPath::parse_existing_source_root(&file_path)
             .expect_err("must reject file path");
 
         assert!(matches!(error, SourcePathError::NotDirectory(_)));
@@ -340,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn repo_path_accepts_relative_existing_cargo_repo() {
+    fn repo_path_accepts_relative_existing_folder() {
         let current_dir = std::env::current_dir().expect("current dir");
         let repo = current_dir.join(format!(
             "target/whip-docs-relative-repo-{}",
@@ -351,29 +298,13 @@ mod tests {
             .expect("write manifest");
 
         let relative_repo = repo.strip_prefix(&current_dir).expect("relative repo path");
-        let validated = ValidatedRepoPath::parse_existing_cargo_repo(relative_repo)
+        let validated = ValidatedRepoPath::parse_existing_source_root(relative_repo)
             .expect("valid relative repo path");
 
         assert_eq!(
             validated.as_path(),
             repo.canonicalize().expect("canonical repo")
         );
-
-        fs::remove_dir_all(repo).expect("cleanup temp repo");
-    }
-
-    #[test]
-    fn cargo_manifest_requirement_can_be_checked_after_source_root_parsing() {
-        let repo = unique_temp_dir("deferred-cargo-check");
-        fs::create_dir_all(&repo).expect("create temp repo");
-        let validated =
-            ValidatedRepoPath::parse_existing_source_root(&repo).expect("valid source root");
-
-        let error = validated
-            .require_cargo_manifest()
-            .expect_err("must reject missing manifest");
-
-        assert!(matches!(error, SourcePathError::MissingCargoManifest(_)));
 
         fs::remove_dir_all(repo).expect("cleanup temp repo");
     }
@@ -386,7 +317,7 @@ mod tests {
             .expect("write manifest");
         fs::write(repo.join("src/lib.rs"), "pub fn fixture() {}\n").expect("write source");
         let validated =
-            ValidatedRepoPath::parse_existing_cargo_repo(&repo).expect("valid repo path");
+            ValidatedRepoPath::parse_existing_source_root(&repo).expect("valid repo path");
 
         let child = validated
             .resolve_existing_child("src/lib.rs")
@@ -409,7 +340,7 @@ mod tests {
         fs::write(repo.join("Cargo.toml"), "[package]\nname = \"fixture\"\n")
             .expect("write manifest");
         let validated =
-            ValidatedRepoPath::parse_existing_cargo_repo(&repo).expect("valid repo path");
+            ValidatedRepoPath::parse_existing_source_root(&repo).expect("valid repo path");
 
         let error = validated
             .resolve_existing_child(repo.join("Cargo.toml"))
@@ -434,7 +365,7 @@ mod tests {
         fs::write(outside.join("secret.rs"), "pub fn outside() {}\n").expect("write outside file");
         symlink(outside.join("secret.rs"), repo.join("src/escape.rs")).expect("create symlink");
         let validated =
-            ValidatedRepoPath::parse_existing_cargo_repo(&repo).expect("valid repo path");
+            ValidatedRepoPath::parse_existing_source_root(&repo).expect("valid repo path");
 
         let error = validated
             .resolve_existing_child("src/escape.rs")

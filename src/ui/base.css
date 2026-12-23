@@ -1,0 +1,100 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/source-serif-4/wght.css';
+
+/* Board, wood and tracing paper: the interface is made of what the model is made of.
+   Strong colours carry meaning and are the same ones the model uses. */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#c9d3d9, #1a2329);
+  --sheet: light-dark(#f4f7f8, #26323a);
+  --sheet-low: light-dark(#e6ebee, #202b32);
+  --line: light-dark(#c3ccd2, #3b4b56);
+  --ink: light-dark(#1d2a33, #e6edf1);
+  --pencil: light-dark(#55656f, #a3b3bd);
+  --red: light-dark(#b92c21, #ff8a78);
+  --paper: light-dark(#fbe58d, #5b4d17);
+  --paper-ink: light-dark(#2b2508, #fbf0c0);
+  --relies: light-dark(#2257c9, #8fb4ff);
+  --used: light-dark(#0a6d62, #5fd0be);
+  --ui: 'Archivo Variable', system-ui, sans-serif;
+  --words: 'Source Serif 4 Variable', Georgia, serif;
+  --code: ui-monospace, 'Cascadia Code', 'DejaVu Sans Mono', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 450 14px/1.45 var(--ui);
+  overflow: hidden;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  color: var(--pencil);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

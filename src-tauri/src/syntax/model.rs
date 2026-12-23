@@ -106,31 +106,10 @@ pub struct FileIdentity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AnalysisIdentity {
-    pub schema_version: u32,
-    pub source_scope: String,
-    pub parser: String,
-    pub extractor: String,
-    /// True only when traversal completed without skipped candidate/error/limit.
-    pub discovery_complete: bool,
-    pub files: Vec<FileIdentity>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileAnalysis {
     pub identity: FileIdentity,
     pub declarations: Vec<Declaration>,
     pub relations: Vec<RelationFact>,
-    pub diagnostics: Vec<SyntaxDiagnostic>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceAnalysisDto {
-    pub schema_version: u32,
-    pub identity: AnalysisIdentity,
-    pub files: Vec<FileAnalysis>,
     pub diagnostics: Vec<SyntaxDiagnostic>,
 }

@@ -86,6 +86,7 @@ fn reads_what_belongs_to_the_project_and_nothing_else() {
     folder.write("secret/b.ts", "export function b() {}\n");
     folder.write("node_modules/x/index.js", "export function x() {}\n");
     folder.write("notes.md", "# hi\n");
+    std::fs::write(folder.0.join("src/binary.py"), [255]).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hostname", folder.0.join("src/link.ts")).unwrap();
     let (project, _events) = folder.open();

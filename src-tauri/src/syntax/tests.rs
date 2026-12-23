@@ -259,104 +259,6 @@ fn malformed_headers_and_bodies_are_partial_never_clean() {
     }
 }
 
-struct Repo(std::path::PathBuf);
-impl Repo {
-    fn new() -> Self {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "whip-syntax-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-    fn root(&self) -> crate::source::ValidatedRepoPath {
-        crate::source::ValidatedRepoPath::parse_existing_source_root(&self.0).unwrap()
-    }
-}
-impl Drop for Repo {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-#[test]
-fn mixed_root_capture_limits_and_qualified_graph() {
-    let repo = Repo::new();
-    std::fs::write(repo.0.join("a.py"), "def read(x: int):\n return x\n").unwrap();
-    std::fs::write(repo.0.join("a.ts"), "function read() { unknown(); }").unwrap();
-    std::fs::write(repo.0.join("header.h"), "int read(void);").unwrap();
-    std::fs::write(repo.0.join("notes.md"), "not code").unwrap();
-    std::fs::create_dir(repo.0.join("node_modules")).unwrap();
-    std::fs::write(repo.0.join("node_modules/skip.js"), "ignored").unwrap();
-    let result = analyze_repository(&repo.root(), &AnalysisOptions::default());
-    let syntax = result.syntax.as_ref().unwrap();
-    assert_eq!(result.snapshot.schema_version, 2);
-    assert_eq!(result.sources.len(), 2);
-    assert!(syntax
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "ambiguous_header_dialect"));
-    assert!(syntax
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "unsupported_language"));
-    assert!(!syntax.identity.discovery_complete);
-    assert!(result
-        .snapshot
-        .edges
-        .iter()
-        .all(|e| e.kind == crate::graph::GraphEdgeKind::Contains
-            && e.provenance == crate::graph::EdgeProvenanceDto::TreeSitter));
-    let fact = syntax
-        .files
-        .iter()
-        .flat_map(|f| &f.relations)
-        .find(|r| r.kind == RelationKind::CallSyntax)
-        .unwrap();
-    assert!(fact.qualification.ends_with("unresolved"));
-    let mut options = AnalysisOptions::default();
-    options
-        .dialect_overrides
-        .insert("header.h".to_owned(), Dialect::C);
-    assert_eq!(analyze_repository(&repo.root(), &options).sources.len(), 3);
-    options.max_files = 1;
-    let limited = analyze_repository(&repo.root(), &options);
-    assert_eq!(limited.sources.len(), 1);
-    assert!(limited
-        .syntax
-        .unwrap()
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "file_limit"));
-    options.max_total_bytes = 1;
-    assert!(analyze_repository(&repo.root(), &options)
-        .sources
-        .is_empty());
-    options.max_entries = 1;
-    assert!(analyze_repository(&repo.root(), &options)
-        .syntax
-        .unwrap()
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "entry_limit"));
-}
-
-#[cfg(unix)]
-#[test]
-fn capture_rejects_symlinks_and_non_utf8_files() {
-    let repo = Repo::new();
-    std::fs::write(repo.0.join("a.py"), [255]).unwrap();
-    std::os::unix::fs::symlink("a.py", repo.0.join("b.py")).unwrap();
-    std::os::unix::fs::symlink("/tmp", repo.0.join("outside")).unwrap();
-    let result = analyze_repository(&repo.root(), &AnalysisOptions::default());
-    assert!(result.sources.is_empty());
-    let diagnostics = result.syntax.unwrap().diagnostics;
-    assert!(diagnostics.iter().any(|d| d.code == "source_read_failed"));
-    assert!(diagnostics.iter().any(|d| d.code == "non_regular_source"));
-}
-
 #[test]
 fn source_and_inventory_budgets_are_explicit() {
     let source = "x".repeat(crate::source::MAX_SOURCE_BYTES as usize + 1);
@@ -437,32 +339,6 @@ fn deep_and_wide_patterns_are_bounded_without_recursion_or_quadratic_rescans() {
 }
 
 #[test]
-fn diagnostic_truncation_cannot_restore_discovery_completeness() {
-    let repo = Repo::new();
-    for i in 0..511 {
-        std::fs::write(repo.0.join(format!("a{i:03}.txt")), "").unwrap();
-    }
-    std::fs::write(repo.0.join("b.h"), "int x;").unwrap();
-    std::fs::write(repo.0.join("z.txt"), "").unwrap();
-    let result = analyze_repository(&repo.root(), &AnalysisOptions::default())
-        .syntax
-        .unwrap();
-    assert!(!result.identity.discovery_complete);
-    assert!(result
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "diagnostics_truncated"));
-}
-
-#[test]
-fn damaged_containers_do_not_get_flattened_to_exact_file_children() {
-    let repo = Repo::new();
-    std::fs::write(repo.0.join("a.rs"), "fn bad(,:) { fn good() {} }").unwrap();
-    let result = analyze_repository(&repo.root(), &AnalysisOptions::default());
-    assert!(!result.snapshot.nodes.iter().any(|n| n.label == "good"));
-}
-
-#[test]
 fn csharp_contextual_identifier_is_not_an_extension_block() {
     let file = analyze_file(
         "a.cs",
@@ -474,25 +350,6 @@ fn csharp_contextual_identifier_is_not_an_extension_block() {
         .declarations
         .iter()
         .any(|d| d.name == "extension" && d.kind == DeclarationKind::Method));
-}
-
-#[cfg(unix)]
-#[test]
-fn unix_backslash_paths_cannot_alias_a_different_source_or_duplicate_identity() {
-    let repo = Repo::new();
-    std::fs::create_dir(repo.0.join("a")).unwrap();
-    std::fs::write(repo.0.join("a/b.py"), "def nested(): pass\n").unwrap();
-    std::fs::write(repo.0.join("a\\b.py"), "def other(): pass\n").unwrap();
-    let result = analyze_repository(&repo.root(), &AnalysisOptions::default());
-    let syntax = result.syntax.unwrap();
-    assert_eq!(result.sources.len(), 1);
-    assert_eq!(syntax.identity.files.len(), 1);
-    assert!(syntax
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "unsupported_path"));
-    let ids: std::collections::BTreeSet<_> = result.snapshot.nodes.iter().map(|n| &n.id).collect();
-    assert_eq!(ids.len(), result.snapshot.nodes.len());
 }
 
 #[test]
@@ -1099,32 +956,11 @@ fn official_new_constructs_reject_damaged_headers_and_preserve_partial_bodies() 
             "static class E { extension() { public int Value => 1; } }",
         ),
     ] {
-        let repo = Repo::new();
-        std::fs::write(repo.0.join(path), source).unwrap();
-        let analysis = analyze_repository(&repo.root(), &AnalysisOptions::default());
-        let file = &analysis.syntax.as_ref().unwrap().files[0];
+        let file = &analyze_file(path, source, dialect);
         assert_eq!(file.identity.dialect, dialect);
         assert_eq!(file.identity.coverage, Coverage::Incomplete, "{source}");
         assert!(file.diagnostics.iter().any(|d| d.code == "parse_error"));
         assert_exact_ranges(file, source);
-        for declaration in &file.declarations {
-            let mut current = Some(declaration);
-            let mut damaged = false;
-            while let Some(node) = current {
-                damaged |= !node.header_complete;
-                current = node
-                    .parent_id
-                    .as_ref()
-                    .and_then(|id| file.declarations.iter().find(|d| &d.id == id));
-            }
-            if damaged {
-                assert!(!analysis
-                    .snapshot
-                    .nodes
-                    .iter()
-                    .any(|n| n.id == declaration.id));
-            }
-        }
         if source.contains("extension()") {
             let extension = file
                 .declarations
@@ -1132,11 +968,6 @@ fn official_new_constructs_reject_damaged_headers_and_preserve_partial_bodies() 
                 .find(|d| d.syntax_kind == "extension_declaration")
                 .unwrap();
             assert!(!extension.header_complete);
-            assert!(!analysis
-                .snapshot
-                .nodes
-                .iter()
-                .any(|n| n.label == "extension" || n.label == "Value"));
         }
         if source.contains("Value => ;") {
             let extension = file
@@ -1987,50 +1818,6 @@ fn remaining_audited_construct_limits_are_explicit() {
         );
         assert_exact_ranges(&file, source);
     }
-}
-
-#[test]
-fn corrected_callables_project_with_exact_containment_and_no_orphan_graph_nodes() {
-    let repo = Repo::new();
-    for (name, source) in [
-        ("members.cpp", fixture("correctness/special-members.cpp")),
-        (
-            "procedures.odin",
-            fixture("correctness/callable-groups.odin"),
-        ),
-        ("props.kt", fixture("correctness/properties.kt")),
-        ("assign.zig", fixture("correctness/assignments.zig")),
-        (
-            "unsupported.cpp",
-            "struct Hidden { int operator /* PRIVATE_NAME */ ()(int orphan); };".to_owned(),
-        ),
-    ] {
-        std::fs::write(repo.0.join(name), source).unwrap();
-    }
-    let analysis = analyze_repository(&repo.root(), &AnalysisOptions::default());
-    assert!(!analysis.snapshot.nodes.iter().any(|n| n.label == "orphan"));
-    for file in &analysis.syntax.as_ref().unwrap().files {
-        for declaration in &file.declarations {
-            assert!(analysis
-                .snapshot
-                .nodes
-                .iter()
-                .any(|n| n.id == declaration.id));
-            let parent = declaration
-                .parent_id
-                .clone()
-                .unwrap_or_else(|| format!("file:{}", file.identity.path));
-            assert!(analysis.snapshot.edges.iter().any(|e| e.source_id == parent
-                && e.target_id == declaration.id
-                && e.kind == crate::graph::GraphEdgeKind::Contains
-                && e.provenance == crate::graph::EdgeProvenanceDto::TreeSitter));
-        }
-    }
-    assert!(analysis
-        .snapshot
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "unsupported_callable_declaration"));
 }
 
 #[test]

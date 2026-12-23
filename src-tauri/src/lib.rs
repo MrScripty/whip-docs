@@ -1,11 +1,7 @@
-//! Backend services, testable without a desktop runtime.
-pub mod analyzer;
-pub mod commands;
-pub mod config;
+//! Reads a project into parts and relations and keeps them current. Runs without a
+//! desktop; `main.rs` and `bin/bridge.rs` give it a window.
 pub mod flow;
 pub mod git;
-pub mod graph;
-pub mod intent;
 pub mod model;
 pub mod project;
 pub mod service;
