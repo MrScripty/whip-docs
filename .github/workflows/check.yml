@@ -1,0 +1,77 @@
+# One runner, one job, only what the proposal can affect. Drafts cost nothing.
+name: check
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  push:
+    # Main never repeats a passed proposal; it only refills a missing dependency cache.
+    branches: [main]
+    paths: [Cargo.lock, package-lock.json, .github/workflows/check.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0" # smaller target, less memory at link time
+
+jobs:
+  result:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - id: scope
+        name: Decide what this proposal can affect
+        run: |
+          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...HEAD")
+          has() { grep -qE "$1" <<<"$files" && echo true || echo false; }
+          {
+            echo "rust=$(has '^(src-tauri/|grammars/|Cargo\.|fixtures/|scripts/check$)')"
+            echo "web=$(has '^(src/|tests/|fixtures/|index\.html|package|tsconfig|vite\.config|svelte\.config|eslint\.config|scripts/check$)')"
+            echo "desktop=$(has '^(src-tauri/(src/(main|desktop)\.rs|Cargo\.toml|build\.rs|tauri\.conf\.json|capabilities/)|Cargo\.lock)')"
+          } >>"$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.web == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - if: steps.scope.outputs.web == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: steps.scope.outputs.rust == 'true' || steps.scope.outputs.desktop == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+      - if: steps.scope.outputs.desktop == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: scripts/check merge "${{ github.event.pull_request.base.sha }}"
+
+  cache:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - id: rust
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          lookup-only: true
+      - if: steps.rust.outputs.cache-hit != 'true'
+        run: cargo test --no-default-features --workspace --locked --no-run

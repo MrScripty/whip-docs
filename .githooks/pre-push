@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Tags and deletions carry nothing to check.
+branch=
+while read -r _ local_oid remote_ref _; do
+  [[ $local_oid =~ ^0+$ || $remote_ref == refs/tags/* ]] || branch=1
+done
+[[ -z $branch ]] || exec "$(git rev-parse --show-toplevel)/scripts/check" push
