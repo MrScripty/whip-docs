@@ -1,6 +1,6 @@
 # Living model
 
-- Status: `Active`
+- Status: `Complete`
 - Composed-design review: `applicable` (below)
 - Issues: [issues.md](issues.md)
 
@@ -96,14 +96,18 @@ watches an agent change it, and later finds their own words attached to it.
 | 2 | Site model: new scene and interface on the live model | `Complete` |
 | 3 | Words and time: intent in the project, history, timeline | `Complete` |
 | 4 | Agents: scoped prompts, live work, hooks, Pumas | `Complete` |
-| 5 | Finish: accessibility, scale, packaging, documentation | `Active` |
-
-Next slice: milestone 5.
+| 5 | Finish: accessibility, scale, packaging, documentation | `Complete` |
 
 Measured on this machine, which was busy with other work: moving along the
 timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
 840 ms in a project of 1,500 files and 3,000 commits. Frames keep coming at
 17 ms (median) while it is dragged.
+
+With 3,621 files and 104,000 parts, frames come every 17 ms (median and 95th
+percentile) while zooming in and out, in Chrome on an RTX 5090 laptop. Opening it took
+10 s. At the limit of 12,000 files (312,000 parts) the median stays at 17 ms, one
+pass had a 95th percentile of 83 ms, and opening took 38 s. The WebKitGTK window ran
+at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 
 ## Acceptance
 
@@ -112,15 +116,16 @@ timeline takes 9 to 320 ms per step in this repository (133 commits) and 220 to
 | A1 | Every dialect yields structure, calls and argument flow from real syntax | focused, automated | `satisfied` (`src-tauri/tests/flow`, `model::tests`) |
 | A2 | An argument is followed across files to where it was formed | integration + user-workflow | `satisfied` (`tests/browser/explore.test.ts`) |
 | A3 | A file edit reaches the screen without reloading or moving the view | system, automated | `satisfied` (`tests/browser/explore.test.ts`, `project::tests`) |
-| A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `pending` |
+| A4 | The whole graph of a 4,000-file project stays interactive on this machine | measurement | `satisfied` (3,621 and 12,000 files, measured above) |
 | A5 | A selected branch reads apart from everything around it | user-workflow, screenshots | `satisfied` (reviewed screenshots of three projects, light and dark) |
 | A6 | A prompt on a branch records the exact quote, runs an agent, and shows its work live | system, real agent | `satisfied` (`tests/browser/agents.test.ts`, `project::tests::agents`; real runs of Claude Code 2.1.357 from the panel and from a terminal, and of OpenCode 2.4.4 against a stand-in for Pumas) |
 | A7 | Quotes persist, stay attached through edits and renames, and read as a dated history | contract + user-workflow | `satisfied` (`words::tests`, `project::tests`, `tests/browser/words.test.ts`) |
 | A8 | Scrubbing the timeline shows the structure and words at that time | system | `satisfied` (`project::tests`, `tests/browser/words.test.ts`) |
-| A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `pending` |
-| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `pending` |
+| A9 | The packaged desktop app does the above through real Tauri IPC | release-artifact, required-real | `satisfied` on Linux (`tests/desktop/program.test.ts`, run against the program from the Debian package, with a stand-in for the agent) |
+| A10 | Everything is reachable by keyboard and named for assistive technology | user-workflow | `satisfied` by automated checks (`tests/browser/access.test.ts`, axe in light and dark, and the keyboard paths in `explore.test.ts`) |
 
-Not verified: a full Codex run, because the account had reached its limit (its
+Not verified: use with a real screen reader, the packages for macOS, Windows and other
+Linux formats, a full Codex run, because the account had reached its limit (its
 failure was read correctly), and Pumas 0.9.0 itself, which is not released. The
 discovery answers were recorded from Pumas 0.8.2, which speaks the same contract.
 
