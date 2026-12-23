@@ -15,3 +15,4 @@
 | 11 | minor | The view slid away from the selection when neighbouring parts grew | fixed: the view stays with what is looked at |
 | 12 | minor | Trouble an agent had recovered from stayed on the screen | fixed |
 | 13 | minor | The desktop test had broken unseen, because hosted checks never ran it | fixed: it runs whenever packages are built |
+| 14 | important | On Linux a screen reader was not told when an agent started, finished or failed | fixed: the program announces it; heard with Orca |

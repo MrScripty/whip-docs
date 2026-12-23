@@ -34,23 +34,20 @@ watches an agent change it, and later finds their own words attached to it.
 
 **Calm Technology.** Each principle decides something concrete:
 
-| Principle | Decision |
-| --- | --- |
-| Smallest possible attention | No dialogs, toasts or badges. One quiet status line. Panels exist only while something is selected. |
-| Inform and create calm | Nothing moves unless the code, the agent or you moved it. Rendering stops when nothing changes. |
-| Use the periphery | Agent work warms the place it touches and cools over time; work outside the view warms the nearest screen edge. |
-| Best of technology and humanity | People say why, in their words. The machine records what happened, and never writes the why. |
-| Communicate without speaking | State is shown on the model itself before it is written anywhere. |
-| Work even when it fails | No 3D: the outline still works. No agent or Pumas: the model, words and timeline still work. Broken syntax: the file stays, marked as partly read. |
-| Minimum technology | No account, server or telemetry. History comes from Git. Words are plain files in the project. |
-| Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. |
+| Principle | Decision | Shown by |
+| --- | --- | --- |
+| Smallest possible attention | No dialogs, toasts or badges. One quiet status line. Panels exist only while something is selected. | a change elsewhere is shown, and takes no attention; a panel is there only while something is selected |
+| Inform and create calm | Nothing moves unless the code, the agent or you moved it. Rendering stops when nothing changes. | it is still while nothing happens |
+| Use the periphery | Agent work warms the place it touches and cools over time; work outside the view warms the nearest screen edge. | a change elsewhere is shown, and takes no attention; what was noticed fades by itself |
+| Best of technology and humanity | People say why, in their words. The machine records what happened, and never writes the why. | the reasons are in the words of a person, to the letter |
+| Communicate without speaking | State is shown on the model itself before it is written anywhere. | a change elsewhere is shown, and takes no attention; every kind of connection is told apart, in the model and in words |
+| Work even when it fails | No 3D: the outline still works. No agent or Pumas: the model, words and timeline still work. Broken syntax: the file stays, marked as partly read. | it still works when the model cannot be drawn; it still works without any agent; a file that is broken for a while stays, and says so |
+| Minimum technology | No account, server or telemetry. History comes from Git. Words are plain files in the project. | nothing leaves this computer; looking leaves nothing behind |
+| Respect social norms | Nothing leaves the machine unless you start an agent. Hooks are installed only when asked. | nothing leaves this computer; a terminal is followed only while that is wanted |
 
-`tests/browser/calm.test.ts` checks what a running program can show of these: nothing
-is drawn while nothing happens; a change elsewhere warms the edge of the view, and moves
-neither focus nor panel, opens no dialog and says nothing in words; looking at a project
-writes nothing into it; a quote is kept to the letter, with nothing beside it that could
-be taken for a reason; no request leaves the computer; and the outline and words still
-work when the model cannot be drawn.
+The last column names tests that drive the running program in a browser: the last one in
+`tests/browser/agents.test.ts`, the others in `tests/browser/calm.test.ts`. They show that
+the decisions hold, not that a person finds the result calm; only use can tell that.
 
 ## Binding decisions
 
@@ -137,8 +134,8 @@ at 32 ms per frame on the virtual test screen, where an empty page is no faster.
 Codex was at its usage limit, so the real program (0.179.0) was run with a model on this
 computer instead. It worked from the panel, and its events are the ones in the tests.
 
-Known limit: WebKitGTK does not pass live messages on to Orca, so on Linux the start and
-end of an agent's work are shown and can be read, but are not spoken by themselves.
+WebKitGTK does not pass live messages on to screen readers, so on Linux the program
+announces them itself. Orca was heard to say when an agent started and when it finished.
 
 Pumas 0.9.0 is not released, so it was built from its source at `5293ea56` and run
 with a library of its own. The agent found the model, changed the function it was
