@@ -1,0 +1,70 @@
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import { chromium, type Page } from 'playwright-core';
+
+/** A project folder with a Git history, thrown away afterwards. */
+export class Folder {
+  readonly path = mkdtempSync(join(tmpdir(), 'whip-browser-'));
+
+  write(files: Record<string, string>): void {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(this.path, path)), { recursive: true });
+      writeFileSync(join(this.path, path), text);
+    }
+  }
+
+  git(...words: string[]): void {
+    const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', '-c', 'core.hooksPath=/dev/null'];
+    execFileSync('git', [...identity, ...words], { cwd: this.path, stdio: 'ignore' });
+  }
+
+  commit(message: string): void {
+    this.git('add', '-A');
+    this.git('commit', '-qm', message);
+  }
+
+  remove(): void {
+    rmSync(this.path, { recursive: true, force: true });
+  }
+}
+
+export interface Shown {
+  page: Page;
+  /** Anything the page complained about. */
+  complaints: string[];
+  close(): Promise<void>;
+}
+
+/** Shows a folder in a real browser, with the real backend behind it. */
+export async function show(folder: Folder): Promise<Shown> {
+  const bridge = spawn(process.env.WHIP_BRIDGE ?? 'target/debug/whip-bridge', ['dist-bridge'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const address = await new Promise<string>((resolve, reject) => {
+    createInterface(bridge.stdout).once('line', resolve);
+    bridge.once('error', reject);
+    bridge.once('exit', (code) => reject(new Error(`The bridge ended with ${code}.`)));
+  });
+  const browser = await chromium.launch({
+    ...(process.env.WHIP_BROWSER ? { executablePath: process.env.WHIP_BROWSER } : { channel: 'chrome' }),
+    args: ['--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const complaints: string[] = [];
+  page.on('pageerror', (error) => complaints.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') complaints.push(message.text());
+  });
+  await page.goto(`${address}&open=${encodeURIComponent(folder.path)}`);
+  return {
+    page,
+    complaints,
+    async close() {
+      await browser.close();
+      bridge.removeAllListeners('exit');
+      bridge.kill();
+    },
+  };
+}
