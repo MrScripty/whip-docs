@@ -35,6 +35,9 @@
       "icons/app/128x128@2x.png",
       "icons/app/icon.icns",
       "icons/app/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }

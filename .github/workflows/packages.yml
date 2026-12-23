@@ -26,7 +26,8 @@ jobs:
       matrix:
         include:
           - { on: ubuntu-24.04, bundles: 'deb,rpm' }
-          - { on: macos-15, bundles: 'app,dmg' }
+          # One package for both kinds of Mac. Hosted Apple Silicon was not to be had.
+          - { on: macos-15-intel, bundles: 'app,dmg', target: universal-apple-darwin }
           - { on: windows-2025, bundles: nsis }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 40
@@ -45,7 +46,9 @@ jobs:
       # The Linux tests already ran for the proposal.
       - if: runner.os != 'Linux'
         run: cargo test --no-default-features --workspace --locked
-      - run: npx tauri build --bundles ${{ matrix.bundles }}
+      - if: matrix.target
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npx tauri build --bundles ${{ matrix.bundles }} ${{ matrix.target && format('--target {0}', matrix.target) }}
       - if: runner.os == 'Linux'
         name: It works in its own window
         run: |
@@ -55,7 +58,7 @@ jobs:
       - if: runner.os != 'Linux'
         name: It starts and stays
         run: |
-          target/release/whip-docs &
+          target/${{ matrix.target }}/release/whip-docs &
           sleep 20
           kill -0 $!
           kill $!
@@ -65,7 +68,7 @@ jobs:
           path: |
             target/release/bundle/deb/*.deb
             target/release/bundle/rpm/*.rpm
-            target/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14
