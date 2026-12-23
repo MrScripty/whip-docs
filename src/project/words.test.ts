@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { node } from './samples.ts';
-import { plain, reached } from './words.ts';
+import { plain, reached, written } from './words.ts';
 
 test('an agent is quoted without the marks of its markup', () => {
   assert.equal(plain('## Done\nChanged `priceOf` so it costs **5**, not 2 * 3 * 4:\n\n```ts\nreturn 5;\n```'), 'Done\nChanged priceOf so it costs 5, not 2 * 3 * 4.');
@@ -14,4 +14,11 @@ test('arriving at a part can be said in one sentence', () => {
   const total = node(3, 1, 'function', 'src/a.ts#Cart.total');
   assert.equal(reached(total, { inside: '', used: 1, relies: 3, notes: 0 }), 'total, function in src/a.ts in Cart, used by 1 part, 3 parts it relies on');
   assert.equal(reached({ ...node(1, 0, 'file', 'src/a.ts'), change: 'modified' }, { inside: '2 functions', used: 2, relies: 0, notes: 1 }), 'a.ts, file in src, changed, has 2 functions, 2 parts use it, 1 note');
+});
+
+test('a stop of a value names it, and what it is made from', () => {
+  assert.equal(written({ kind: 'parameter', name: 'sku', text: 'sku' }), 'sku');
+  assert.equal(written({ kind: 'local', name: 'item', text: 'kind' }), 'item = kind');
+  assert.equal(written({ kind: 'call', name: 'totalOf', text: '{ sku: kind,\n  amount: 2 }' }), 'totalOf({ sku: kind, amount: 2 })');
+  assert.equal(written({ kind: 'value', name: "'tea'", text: '' }), "'tea'");
 });

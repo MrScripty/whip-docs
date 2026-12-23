@@ -110,6 +110,35 @@ fn links_rust_across_modules_impls_and_crates() {
 }
 
 #[test]
+fn links_rust_without_a_manifest() {
+    // As when only the source folder was opened, or a folder with crates in other places.
+    let model = build(&[
+        ("lib.rs", "mod store;\npub fn top() { store::open(); }\n"),
+        ("store.rs", "pub fn open() { crate::top(); }\n"),
+        (
+            "tools/a/main.rs",
+            "mod util;\nfn main() { crate::util::run(); }\n",
+        ),
+        ("tools/a/util.rs", "pub fn run() {}\n"),
+        (
+            "tools/b/lib.rs",
+            "mod util;\nuse crate::util::run;\npub fn go() { run(); }\n",
+        ),
+        ("tools/b/util.rs", "pub fn run() {}\n"),
+    ]);
+    has(
+        &model,
+        &[
+            "lib.rs#top Call store.rs#open",
+            "store.rs#open Call lib.rs#top",
+            "tools/a/main.rs#main Call tools/a/util.rs#run",
+            "tools/b/lib.rs#go Call tools/b/util.rs#run",
+        ],
+    );
+    lacks(&model, "tools/b/lib.rs#go Call tools/a");
+}
+
+#[test]
 fn links_scripts_components_and_barrels() {
     let model = build(&[
         ("src/App.svelte", "<script lang=\"ts\">\nimport Panel from './Panel.svelte';\nimport { save } from '$lib/index.js';\nlet name = $state('');\nfunction go() { save(name); }\n</script>\n<Panel title={name} onsave={go} />\n"),
