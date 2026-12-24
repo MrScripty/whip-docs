@@ -979,6 +979,11 @@ export class SiteScene {
       ? this.project2(x + Math.sin(this.look.turn) * r * 0.97, y, z + Math.cos(this.look.turn) * r * 0.97)
       : this.project2(x, y, z);
     if (screen.behind) return;
+    // In the background only places keep their names. Beside the selection its neighbours do.
+    const beside = this.selected !== null && node.parent !== null && node.parent === this.project?.nodes.get(this.selected)?.parent;
+    const back = region || node.kind === 'file' || beside ? 0.5 : 0;
+    const clear = chosen || hovered ? 1 : back + (1 - back) * focus;
+    if (clear < 0.05) return;
     const small = node.kind === 'data';
     const above = !opened && !region && (small || pixels < 26);
     const fits = Math.max(6, Math.floor((opened || above ? Math.max(pixels * 2.2, 90) : Math.max(pixels * 2.5, 60)) / 6.4));
@@ -990,7 +995,7 @@ export class SiteScene {
       style: region ? 'region' : node.kind === 'file' ? 'place' : small ? 'detail' : 'part',
       color: region && !chosen ? this.palette.pencil : this.palette.ink,
       halo,
-      alpha: (chosen || hovered ? 1 : Math.min(1, (pixels - least) / 6 + 0.35)) * (0.16 + 0.84 * focus),
+      alpha: (chosen || hovered ? 1 : Math.min(1, (pixels - least) / 6 + 0.35)) * clear,
     });
   }
 

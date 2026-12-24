@@ -22,3 +22,6 @@
 | 18 | important | A followed value was told wrongly: `const item = kind` as "kept as kind", and a call without the name of what was called | fixed: "kept as item = kind", "made by totalOf(...)" |
 | 19 | important | In crowded folders, parts could stand on top of each other: thousands in a project of 8,897 files | fixed: arranging ends when nothing overlaps, not after a fixed number of rounds |
 | 20 | important | In a large project an edit appeared after two seconds, because Git was asked about every file | fixed: only edited paths are asked about while the last commit stays the same |
+| 21 | important | The history of a part said "Merge pull request #20 from…" instead of what changed | fixed: merges are told by their title |
+| 22 | minor | Names too faint to read stood all over the background of a selection | fixed: only places and the selection's neighbours keep their names there, and those can be read |
+| 23 | minor | Following a value told the same step up to five times | fixed: once in each place |

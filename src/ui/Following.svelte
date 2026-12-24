@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { written } from '../project/words.ts';
+  import { stops, written } from '../project/words.ts';
   import type { Step } from '../wire/Step.ts';
   import type { Followed, Session } from './session.svelte.ts';
 
@@ -7,17 +7,7 @@
 
   const name = $derived(followed.step.kind === 'return' ? 'what it returns' : followed.step.name);
   /** Told place by place, in the order the value travels. */
-  const stops = $derived.by(() => {
-    const steps = [...followed.trace.steps];
-    steps.sort((a, b) => (followed.way === 'origin' ? b.hops - a.hops : a.hops - b.hops));
-    const stops: { within: string; steps: Step[] }[] = [];
-    for (const step of steps) {
-      const last = stops.at(-1);
-      if (last?.within === step.within) last.steps.push(step);
-      else stops.push({ within: step.within, steps: [step] });
-    }
-    return stops;
-  });
+  const way = $derived(stops([...followed.trace.steps].sort((a, b) => (followed.way === 'origin' ? b.hops - a.hops : a.hops - b.hops))));
 
   const nowhere = $derived(followed.way === 'origin' ? 'Nothing in this project passes a value here.' : 'It goes no further in this project.');
   $effect(() => session.tell(`Following ${name}. ${followed.trace.steps.length <= 1 ? nowhere : `${followed.trace.steps.length} steps.`}`));
@@ -54,7 +44,7 @@
     <p class="quiet">{nowhere}</p>
   {:else}
     <ol>
-      {#each stops as stop, at (at)}
+      {#each way as stop, at (at)}
         <li>
           <button type="button" class="within" onclick={() => visit(stop.within)}>{nameOf(stop.within)}</button>
           <ul>

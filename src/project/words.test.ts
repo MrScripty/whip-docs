@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { Step } from '../wire/Step.ts';
 import { node } from './samples.ts';
-import { plain, reached, written } from './words.ts';
+import { plain, reached, stops, written } from './words.ts';
 
 test('an agent is quoted without the marks of its markup', () => {
   assert.equal(plain('## Done\nChanged `priceOf` so it costs **5**, not 2 * 3 * 4:\n\n```ts\nreturn 5;\n```'), 'Done\nChanged priceOf so it costs 5, not 2 * 3 * 4.');
@@ -21,4 +22,10 @@ test('a stop of a value names it, and what it is made from', () => {
   assert.equal(written({ kind: 'local', name: 'item', text: 'kind' }), 'item = kind');
   assert.equal(written({ kind: 'call', name: 'totalOf', text: '{ sku: kind,\n  amount: 2 }' }), 'totalOf({ sku: kind, amount: 2 })');
   assert.equal(written({ kind: 'value', name: "'tea'", text: '' }), "'tea'");
+});
+
+test('what happens to a value twice in one place is told once', () => {
+  const step = (within: string, name: string, hops: number) => ({ id: hops, within, kind: 'value', name, text: '', hops, exact: true, file: 'a.ts', line: 1 }) as unknown as Step;
+  const told = stops([step('a', 'x', 3), step('a', 'y', 3), step('a', 'x', 2), step('b', 'x', 1), step('a', 'x', 0)]);
+  assert.deepEqual(told.map(({ within, steps }) => [within, ...steps.map(({ name, hops }) => name + hops)]), [['a', 'x2', 'y3'], ['b', 'x1'], ['a', 'x0']]);
 });
