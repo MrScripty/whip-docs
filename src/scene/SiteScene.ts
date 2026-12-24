@@ -83,6 +83,17 @@ interface End {
   depth: number;
 }
 
+type Span = Pick<Thread, 'from' | 'to' | 'lift'>;
+
+/** Where threads to something out of view leave it, in pixels. */
+interface Leaving {
+  x: number;
+  y: number;
+  side: Side;
+  ids: Set<number>;
+  kinds: Set<EdgeKind>;
+}
+
 interface Drawn extends End {
   shape: Shape;
   base: number;
@@ -98,6 +109,8 @@ interface Inside {
 /** Places that hold so much that one kind of relation says little about them. */
 const BROAD: ReadonlySet<Kind> = new Set<Kind>(['directory', 'file', 'module']);
 
+/** Pixels between threads that join the same two parts. */
+const LANE = 7;
 const PATTERN: Record<EdgeKind, Pattern> = {
   call: 'solid',
   read: 'dots',
@@ -1019,9 +1032,7 @@ export class SiteScene {
     const chosen = this.grouped.selected !== this.selected;
     if (!chosen && now - this.grouped.at < REGROUP) return true;
     this.web ??= new Web(project);
-    const kind = this.selected === null ? undefined : project.nodes.get(this.selected)?.kind;
-    const coarse = kind === 'directory' || kind === 'file';
-    const bundles = this.web.gather(this.drawn, this.selected, coarse, this.selected === null ? RESTING_THREADS : SELECTED_THREADS);
+    const bundles = this.web.gather(this.drawn, this.selected, this.coarse, this.selected === null ? RESTING_THREADS : SELECTED_THREADS);
     this.grouped = { state, at: now, selected: this.selected, bundles };
     return false;
   }
@@ -1033,23 +1044,103 @@ export class SiteScene {
     const rest = 0.4 + 0.5 * Math.min(1, 50 / Math.max(1, bundles.length));
     const { pencil, relies, used } = this.palette;
     const color: Record<Side, string> = { rest: pencil, own: pencil, relies, used };
+    const lanes = new Map<string, number>();
+    const lane = ({ from, to }: Bundle) => `${Math.min(from, to)}:${Math.max(from, to)}`;
+    for (const bundle of bundles) lanes.set(lane(bundle), (lanes.get(lane(bundle)) ?? 0) + 1);
+    const taken = new Map<string, number>();
+    const beyond: Leaving[] = [];
     const threads = bundles.flatMap((bundle): Thread[] => {
-      const [from, to] = [this.drawn.get(bundle.from), this.drawn.get(bundle.to)];
+      const [from, to] = [this.endOf(bundle.from), this.endOf(bundle.to)];
       if (!from || !to) return [];
       const strength = Math.min(1, 0.35 + Math.log2(bundle.count + 1) / 6);
       const outward = bundle.side === 'relies' || bundle.side === 'used';
       // Between small parts, or whole files, a pattern is only noise. From near by it tells the kinds apart.
       const near = [from, to].every((end) => !BROAD.has(project.nodes.get(end.id)?.kind ?? 'file') && end.r * this.scaleAt(end.x, end.y, end.z) > 20);
       const quiet = bundle.side === 'rest' ? rest * (0.4 + 0.6 * strength) : near ? 0.75 : 0.3 * strength;
+      // Kinds that join the same two parts run side by side, so each can be told.
+      const pair = lane(bundle);
+      const at = taken.get(pair) ?? 0;
+      taken.set(pair, at + 1);
+      const aside = (at - ((lanes.get(pair) ?? 1) - 1) / 2) * (bundle.from < bundle.to ? 1 : -1);
+      const whole = this.span(from, to, aside * LANE);
+      const span = outward ? this.within(whole, bundle, bundle.side === 'relies' ? to : from, beyond) : whole;
+      if (!span) return [];
       return [{
-        ...this.span(from, to),
+        ...span,
         width: outward ? 1.1 + strength * 1.7 : (0.55 + strength * 0.9) * (near && PATTERN[bundle.kind] !== 'solid' ? 1.7 : 1),
         color: color[bundle.side],
         alpha: (outward ? 0.4 + 0.55 * strength : quiet) * (bundle.exact ? 1 : 0.5),
         pattern: outward || near ? PATTERN[bundle.kind] : 'solid',
       }];
     });
+    this.nameBeyond(project, beyond);
     return [...threads, ...this.consequences(project), ...this.valueThreads()];
+  }
+
+  /** Beside a file or a folder stand whole files. */
+  private get coarse(): boolean {
+    const kind = this.selected === null ? undefined : this.project?.nodes.get(this.selected)?.kind;
+    return kind === 'directory' || kind === 'file';
+  }
+
+  private endOf(id: number): End | null {
+    const drawn = this.drawn.get(id);
+    if (drawn) return drawn;
+    const place = this.absolute(id);
+    return place && { ...place, id, open: false, focus: 1, depth: 0 };
+  }
+
+  /** Whether a point lies where nothing covers the model. */
+  private clear(at: readonly [number, number, number]): boolean {
+    const { x, y, behind } = this.project2(...at);
+    return !behind && x > 14 && x < this.width * (1 - this.inset) - 14 && y > 64 && y < this.height - this.foot;
+  }
+
+  /** Ends a thread at the edge of the view when its other end lies beyond it. */
+  private within(span: Span, { side, kind }: Bundle, other: End, beyond: Leaving[]): Span | null {
+    const out = side === 'relies';
+    const leave = (at: readonly [number, number, number]): boolean => {
+      const { x, y } = this.project2(...at);
+      const known = beyond.find((leaving) => leaving.side === side && Math.abs(leaving.x - x) < 110 && Math.abs(leaving.y - y) < 26);
+      if (!known) {
+        beyond.push({ x, y, side, ids: new Set([other.id]), kinds: new Set([kind]) });
+        return true;
+      }
+      // One line stands for all that leave together, or one of each kind.
+      const more = !known.kinds.has(kind) && !this.coarse;
+      known.ids.add(other.id);
+      known.kinds.add(kind);
+      return more;
+    };
+    const [near, far] = out ? [span.from, span.to] : [span.to, span.from];
+    if (this.clear(far)) {
+      // Only its side can be seen, not its name.
+      if (!this.clear([other.x, other.y, other.z])) leave(far);
+      return span;
+    }
+    if (!this.clear(near)) return this.drawn.has(other.id) ? span : null;
+    const along = (t: number) => [0, 1, 2].map((axis) => (near[axis] ?? 0) + ((far[axis] ?? 0) - (near[axis] ?? 0)) * t) as [number, number, number];
+    let [inside, outside] = [0, 1];
+    for (let step = 0; step < 14; step += 1) {
+      const middle = (inside + outside) / 2;
+      if (this.clear(along(middle))) inside = middle;
+      else outside = middle;
+    }
+    const edge = along(inside);
+    if (!leave(edge)) return null;
+    return { from: out ? near : edge, to: out ? edge : near, lift: span.lift * inside };
+  }
+
+  /** Names what lies beyond the edge, where the threads to it leave the view. */
+  private nameBeyond(project: Project, beyond: readonly Leaving[]): void {
+    const right = this.width * (1 - this.inset);
+    for (const { x, y, side, ids } of beyond) {
+      const [one = '', two, ...more] = [...ids].map((id) => project.nodes.get(id)?.name ?? '');
+      const text = !two ? shorten(one, 30) : more.length === 0 ? `${shorten(one, 18)} and ${shorten(two, 18)}` : `${shorten(one, 22)} and ${more.length + 1} more`;
+      const half = text.length * 3.4 + 12;
+      const color = side === 'used' ? this.palette.used : this.palette.relies;
+      this.names.push({ text, x: Math.min(Math.max(x, half), right - half), y: y < 90 ? y + 12 : y - 11, rank: 8000, style: 'part', color, halo: this.palette.ground, alpha: 1 });
+    }
   }
 
   /** From words to what was changed because of them. */
@@ -1066,14 +1157,17 @@ export class SiteScene {
     });
   }
 
-  private span(from: End, to: End): Pick<Thread, 'from' | 'to' | 'lift'> {
+  /** Joins two parts at their sides, `aside` pixels from the shortest way. */
+  private span(from: End, to: End, aside = 0): Span {
     const [dx, dz] = [to.x - from.x, to.z - from.z];
     const distance = Math.hypot(dx, dz) || 1;
     const start = Math.min(from.r * (from.open ? 0.98 : 0.5), distance * 0.45) / distance;
     const end = Math.min(to.r * (to.open ? 0.98 : 0.5), distance * 0.45) / distance;
+    const shift = aside === 0 ? 0 : Math.max(-1, Math.min(1, aside / this.scaleAt(from.x, from.y, from.z) / (Math.min(from.r, to.r) * 0.6))) * Math.min(from.r, to.r) * 0.6;
+    const [sx, sz] = [(-dz / distance) * shift, (dx / distance) * shift];
     return {
-      from: [from.x + dx * start, from.y, from.z + dz * start],
-      to: [to.x - dx * end, to.y, to.z - dz * end],
+      from: [from.x + dx * start + sx, from.y, from.z + dz * start + sz],
+      to: [to.x - dx * end + sx, to.y, to.z - dz * end + sz],
       lift: distance * 0.16 + 0.2,
     };
   }

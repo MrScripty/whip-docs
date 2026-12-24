@@ -25,3 +25,8 @@
 | 21 | important | The history of a part said "Merge pull request #20 from…" instead of what changed | fixed: merges are told by their title |
 | 22 | minor | Names too faint to read stood all over the background of a selection | fixed: only places and the selection's neighbours keep their names there, and those can be read |
 | 23 | minor | Following a value told the same step up to five times | fixed: once in each place |
+| 24 | important | A followed value formed in several places read as one chain in the panel (found by a reader who saw only pictures) | fixed: the string breaks where a branch ends, and says where it goes |
+| 25 | important | Kinds of connection between the same two parts were drawn over each other and could not be told apart | fixed: side by side for functions and types; one line for whole files and folders |
+| 26 | minor | What a selection relies on had no line when it was out of view | fixed: a line to the edge, with its name |
+| 27 | minor | File symbols looked like boxes to tick; the key left out the shapes inside functions and the timeline | fixed |
+| 28 | minor | With nothing selected, crossing lines show that areas are connected but not which file uses which | accepted: selecting a part answers it |

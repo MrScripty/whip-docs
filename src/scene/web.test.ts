@@ -20,9 +20,13 @@ test('relations are joined at the deepest parts in view, under what tells most',
 
 test('a selection keeps the kinds apart and says which way they go', () => {
   assert.deepEqual(told([1, 2, 3, 4, 5, 6, 7], 3), ['3>4 callx1 relies', '3>5 readx1 relies', '7>3 callx1 used']);
-  assert.deepEqual(told([1, 2, 3, 4, 5, 6, 7], 1, true), ['1>2 callx1 relies?', '1>2 readx1 relies', '1>2 writex1 relies', '2>1 callx1 used', '3>4 callx1 own']);
+  assert.deepEqual(told([1, 2, 3, 4, 5, 6, 7], 1, true), ['1>2 writex3 relies', '2>1 callx1 used', '3>4 callx1 own']);
 });
 
 test('what is out of view has no thread', () => {
   assert.deepEqual(told([1, 3, 4]), ['3>4 callx1 rest']);
+});
+
+test('what a selection is connected to is known even when it is out of view', () => {
+  assert.deepEqual(told([0, 1, 3], 3), ['3>4 callx1 relies', '3>5 readx1 relies', '7>3 callx1 used']);
 });

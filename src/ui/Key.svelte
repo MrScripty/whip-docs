@@ -15,7 +15,7 @@
     ['memory', '0.1 5', 'Reads memory'],
     ['memory', '7 5 0.1 5', 'Changes memory'],
     ['value', '0.1 9', 'A value you follow'],
-    ['types', '8 4', 'Uses its type, or imports it'],
+    ['types', '8 4', 'Takes its shape from, or imports'],
     ['extends', 'double', 'Extends'],
   ];
 </script>
@@ -25,6 +25,8 @@
     {#each shapes as [kind, name] (kind)}
       <li><Glyph {kind} />{name}</li>
     {/each}
+    <li><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="inside"><path d="M8 1l6 12q-6 3-12 0z" /></svg>What a function takes in</li>
+    <li><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="inside"><path d="M4.5 3h7L15 8l-3.5 5h-7L1 8z" /></svg>What it gives back</li>
   </ul>
   <ul>
     {#each lines as [id, dash, name] (name)}
@@ -38,13 +40,14 @@
   <ul class="colours">
     <li><span style:background="var(--relies)"></span>What the selection relies on</li>
     <li><span style:background="var(--used)"></span>What uses the selection</li>
-    <li><span style:background="var(--red)"></span>Changed since the last commit</li>
+    <li><span class="changed"></span>Changed since the last commit</li>
     <li><span style:background="light-dark(#ffdf5e, #f2cf4a)"></span>What you said about it</li>
     <li>
       <svg viewBox="0 0 12 16" width="12" height="16" aria-hidden="true"><path class="bob" d="M6 0v5M1.5 5h9L6 15z" /></svg>Where an agent is
     </li>
   </ul>
-  <p>Work flows from left to right. Larger shapes hold more code.</p>
+  <p>Larger shapes hold more code. Pale ones have nothing to do with the selection. A line is thicker where it starts.</p>
+  <p>Along the bottom each line is a commit, or a few close together. The taller it is, the more files changed. Dark ones changed the selection.</p>
   <p>Drag to move, scroll to go nearer, hold Shift and drag to turn. Hold Ctrl and choose to pick several parts.</p>
 </div>
 
@@ -94,6 +97,20 @@
   span {
     width: 16px;
     height: 4px;
+  }
+
+  /* As in the model: tinted, with a red line around it. */
+  .changed {
+    height: 10px;
+    background: light-dark(#f1c3b2, #7d4a3c);
+    border: 1.5px solid var(--red);
+  }
+
+  .inside {
+    fill: light-dark(#a9bcc6, #6b8796);
+    stroke: var(--pencil);
+    stroke-width: 1;
+    margin: 0 1px 0 0;
   }
 
   p {

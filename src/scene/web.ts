@@ -10,7 +10,7 @@ export type Side = 'rest' | 'own' | 'relies' | 'used';
 export interface Bundle {
   from: number;
   to: number;
-  /** Beside a selection each kind has its own thread; elsewhere this is the most telling one. */
+  /** Beside a selected function or type each kind has its own thread; elsewhere this is the most telling one. */
   kind: EdgeKind;
   count: number;
   exact: boolean;
@@ -130,14 +130,19 @@ export class Web {
           b = holder[t] ?? -1;
           side = 2;
         } else {
-          a = fromInside ? (holder[chosen] ?? -1) : (holder[beside[f] ?? f] ?? -1);
-          b = toInside ? (holder[chosen] ?? -1) : (holder[beside[t] ?? t] ?? -1);
+          // What is out of view is still named: its thread leads to the edge of the view.
+          const other = fromInside ? (beside[t] ?? t) : (beside[f] ?? f);
+          const shown = holder[other] ?? -1;
+          const around = shown < 0 || (shown <= chosen && last <= (end[shown] ?? 0));
+          const own = holder[chosen] ?? -1;
+          a = fromInside ? own : around ? other : shown;
+          b = fromInside ? (around ? other : shown) : own;
           side = fromInside ? 0 : 1;
         }
       }
       // A thread to something around it would say nothing.
       if (a < 0 || b < 0 || (a <= b && b < (end[a] ?? 0)) || (b <= a && a < (end[b] ?? 0))) continue;
-      const key = (a * size + b) * KINDS.length + (side < 2 ? kind : 0);
+      const key = (a * size + b) * KINDS.length + (side < 2 && !coarse ? kind : 0);
       const index = known.get(key);
       const bundle = index === undefined ? undefined : found[index];
       if (bundle) {

@@ -1,4 +1,5 @@
 import type { Step } from '../wire/Step.ts';
+import type { Trace } from '../wire/Trace.ts';
 import type { EdgeKind } from '../wire/EdgeKind.ts';
 import type { Node } from './Project.ts';
 
@@ -72,21 +73,39 @@ export function reached(node: Node, about: { inside: string; used: number; relie
   ].join(', ');
 }
 
-/** Places a value passes, in order. What happens to it twice in one place is told once. */
-export function stops(steps: readonly Step[]): { within: string; steps: Step[] }[] {
-  const stops: { within: string; steps: Step[] }[] = [];
-  for (const step of steps) {
-    const last = stops.at(-1);
-    if (last?.within !== step.within) {
-      stops.push({ within: step.within, steps: [step] });
-      continue;
-    }
-    const same = last.steps.findIndex((other) => other.kind === step.kind && other.exact === step.exact && written(other) === written(step));
-    const known = last.steps[same];
-    if (!known) last.steps.push(step);
-    else if (step.hops < known.hops) last.steps[same] = step;
+/** A place that a followed value passes. */
+export interface Stop {
+  within: string;
+  steps: Step[];
+  /** Whether the value goes from here to the next stop in the list. */
+  joined: boolean;
+  /** Other places it goes to from here. */
+  others: string[];
+}
+
+/**
+ * Places a value passes, in the order it travels. Values are often formed in several
+ * places, so each stop says where it leads. What happens twice in one place is told once.
+ */
+export function stops({ steps, links }: Pick<Trace, 'steps' | 'links'>, way: 'origin' | 'use'): Stop[] {
+  const order = [...steps].sort((a, b) => (way === 'origin' ? b.hops - a.hops : a.hops - b.hops));
+  const found = new Map<string, Stop>();
+  for (const step of order) {
+    const stop = found.get(step.within) ?? { within: step.within, steps: [], joined: false, others: [] };
+    found.set(step.within, stop);
+    const same = stop.steps.findIndex((other) => other.kind === step.kind && other.exact === step.exact && written(other) === written(step));
+    const known = stop.steps[same];
+    if (!known) stop.steps.push(step);
+    else if (step.hops < known.hops) stop.steps[same] = step;
   }
-  return stops;
+  const all = [...found.values()];
+  all.forEach((stop, at) => {
+    const leads = new Set(links.filter(([from]) => steps[from]?.within === stop.within).map(([, to]) => steps[to]?.within));
+    const next = all[at + 1]?.within;
+    stop.joined = next !== undefined && leads.has(next);
+    stop.others = all.map(({ within }) => within).filter((within) => within !== stop.within && within !== next && leads.has(within));
+  });
+  return all;
 }
 
 /** A stop of a value, as code: what it is called there, and what it is made from. */

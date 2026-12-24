@@ -7,7 +7,7 @@
 
   const name = $derived(followed.step.kind === 'return' ? 'what it returns' : followed.step.name);
   /** Told place by place, in the order the value travels. */
-  const way = $derived(stops([...followed.trace.steps].sort((a, b) => (followed.way === 'origin' ? b.hops - a.hops : a.hops - b.hops))));
+  const way = $derived(stops(followed.trace, followed.way));
 
   const nowhere = $derived(followed.way === 'origin' ? 'Nothing in this project passes a value here.' : 'It goes no further in this project.');
   $effect(() => session.tell(`Following ${name}. ${followed.trace.steps.length <= 1 ? nowhere : `${followed.trace.steps.length} steps.`}`));
@@ -20,6 +20,8 @@
     memory: 'stored in',
     value: 'written as',
   };
+
+  const places = new Intl.ListFormat('en', { type: 'conjunction' });
 
   function nameOf(key: string): string {
     return session.project?.find(key)?.name ?? key;
@@ -45,7 +47,7 @@
   {:else}
     <ol>
       {#each way as stop, at (at)}
-        <li>
+        <li class={{ joined: stop.joined }}>
           <button type="button" class="within" onclick={() => visit(stop.within)}>{nameOf(stop.within)}</button>
           <ul>
             {#each stop.steps as step, index (index)}
@@ -56,6 +58,7 @@
               </li>
             {/each}
           </ul>
+          {#if stop.others.length > 0}<p class="leads">{stop.joined ? 'also goes to' : 'goes to'} {places.format(stop.others.map(nameOf))}</p>{/if}
         </li>
       {/each}
     </ol>
@@ -115,8 +118,8 @@
     padding: 0 0 12px 18px;
   }
 
-  /* The string that joins the stops, as in the model. */
-  ol > li::before {
+  /* The string that joins the stops, as in the model. It breaks where a branch ends. */
+  ol > li.joined::before {
     content: '';
     position: absolute;
     left: 3px;
@@ -124,10 +127,6 @@
     bottom: -7px;
     width: 2px;
     background: var(--relies);
-  }
-
-  ol > li:last-child::before {
-    display: none;
   }
 
   ol > li::after {
@@ -139,6 +138,11 @@
     height: 8px;
     border-radius: 50%;
     background: var(--relies);
+  }
+
+  .leads {
+    margin: 0;
+    color: var(--relies);
   }
 
   .within {

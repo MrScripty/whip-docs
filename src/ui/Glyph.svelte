@@ -9,7 +9,9 @@
   {#if kind === 'directory'}
     <circle cx="8" cy="8" r="7" /><circle cx="8" cy="8" r="4" />
   {:else if kind === 'file'}
-    <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" />
+    <!-- With its edge below, as it stands in the model. An empty square would look like something to tick. -->
+    <rect x="1" y="3" width="14" height="12" rx="4" class="edge" /><rect x="1" y="1" width="14" height="11.5" rx="4" />
+    <circle cx="5.8" cy="7.4" r="2.6" class="part" /><circle cx="11.2" cy="4.6" r="1.1" class="data" /><circle cx="11.4" cy="8.6" r="1.1" class="data" />
   {:else if kind === 'type' || kind === 'module'}
     <path d="M8 1l6.2 3.5v7L8 15l-6.2-3.5v-7z" />
   {:else if kind === 'contract'}
@@ -29,6 +31,15 @@
     stroke-width: 1.2;
   }
 
+  .file rect {
+    fill: light-dark(#fffefb, #56636b);
+  }
+
+  .file .edge {
+    fill: var(--pencil);
+  }
+
+  .part,
   .function,
   .method {
     fill: light-dark(#dcc9a3, #a58d62);

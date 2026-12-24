@@ -24,8 +24,14 @@ test('a stop of a value names it, and what it is made from', () => {
   assert.equal(written({ kind: 'value', name: "'tea'", text: '' }), "'tea'");
 });
 
-test('what happens to a value twice in one place is told once', () => {
-  const step = (within: string, name: string, hops: number) => ({ id: hops, within, kind: 'value', name, text: '', hops, exact: true, file: 'a.ts', line: 1 }) as unknown as Step;
-  const told = stops([step('a', 'x', 3), step('a', 'y', 3), step('a', 'x', 2), step('b', 'x', 1), step('a', 'x', 0)]);
-  assert.deepEqual(told.map(({ within, steps }) => [within, ...steps.map(({ name, hops }) => name + hops)]), [['a', 'x2', 'y3'], ['b', 'x1'], ['a', 'x0']]);
+test('a value formed in two places is not told as one chain', () => {
+  const step = (within: string, name: string, hops: number) => ({ within, kind: 'value', name, text: '', hops, exact: true }) as unknown as Step;
+  const steps = [step('end', 'x', 0), step('middle', 'x', 1), step('one', 'a', 2), step('one', 'a', 3), step('two', 'b', 2)];
+  const told = stops({ steps, links: [[1, 0], [2, 1], [3, 2], [4, 1]] }, 'origin');
+  assert.deepEqual(told.map(({ within, steps, joined, others }) => [within, steps.map(({ name, hops }) => name + hops).join(), joined, others]), [
+    ['one', 'a2', false, ['middle']],
+    ['two', 'b2', true, []],
+    ['middle', 'x1', true, []],
+    ['end', 'x0', false, []],
+  ]);
 });
