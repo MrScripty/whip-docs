@@ -106,7 +106,7 @@ impl Git {
                 &most,
                 "--first-parent",
                 "--diff-merges=first-parent",
-                "--format=%x01%H%x00%ct%x00%s",
+                "--format=%x01%H%x00%ct%x00%s%x00%b",
                 "--raw",
                 "--no-abbrev",
                 "-M",
@@ -196,11 +196,23 @@ impl Git {
     }
 }
 
+/// What a commit is about. A merge made by GitHub or GitLab names only a branch in its
+/// first line; what people called the change stands below it.
+fn told<'a>(subject: &'a str, body: &'a str) -> &'a str {
+    let merge = ["Merge pull request #", "Merge branch '"];
+    let title = body.lines().map(str::trim).find(|line| !line.is_empty());
+    match title {
+        Some(title) if merge.iter().any(|start| subject.starts_with(start)) => title,
+        _ => subject,
+    }
+}
+
 fn commit(text: &[u8]) -> Option<Commit> {
     let mut parts = text.split(|b| *b == 0).map(String::from_utf8_lossy);
     let id = parts.next()?.into_owned();
     let at = parts.next()?.parse::<i64>().ok()? * 1000;
-    let subject = parts.next()?.trim_end().to_owned();
+    let subject = parts.next()?;
+    let subject = told(subject.trim_end(), &parts.next()?).to_owned();
     let mut touches = Vec::new();
     while let Some(about) = parts.next() {
         // :100644 100644 <old> <new> M
@@ -231,4 +243,21 @@ fn commit(text: &[u8]) -> Option<Commit> {
         subject,
         touches,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::told;
+
+    #[test]
+    fn a_merge_is_told_by_its_title() {
+        let merge = "Merge pull request #7 from someone/fix-2";
+        assert_eq!(
+            told(merge, "\nKeep the old price\n\nMore.\n"),
+            "Keep the old price"
+        );
+        assert_eq!(told(merge, "\n"), merge);
+        assert_eq!(told("Merge branch 'x' into 'main'", "A title\n"), "A title");
+        assert_eq!(told("feat: prices", "Because of tea.\n"), "feat: prices");
+    }
 }
