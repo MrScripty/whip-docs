@@ -72,6 +72,23 @@ export function reached(node: Node, about: { inside: string; used: number; relie
   ].join(', ');
 }
 
+/** Places a value passes, in order. What happens to it twice in one place is told once. */
+export function stops(steps: readonly Step[]): { within: string; steps: Step[] }[] {
+  const stops: { within: string; steps: Step[] }[] = [];
+  for (const step of steps) {
+    const last = stops.at(-1);
+    if (last?.within !== step.within) {
+      stops.push({ within: step.within, steps: [step] });
+      continue;
+    }
+    const same = last.steps.findIndex((other) => other.kind === step.kind && other.exact === step.exact && written(other) === written(step));
+    const known = last.steps[same];
+    if (!known) last.steps.push(step);
+    else if (step.hops < known.hops) last.steps[same] = step;
+  }
+  return stops;
+}
+
 /** A stop of a value, as code: what it is called there, and what it is made from. */
 export function written({ kind, name, text }: Pick<Step, 'kind' | 'name' | 'text'>): string {
   const from = text.replace(/\s+/g, ' ').trim();
