@@ -156,10 +156,12 @@ computer instead. It worked from the panel, and its events are the ones in the t
 WebKitGTK does not pass live messages on to screen readers, so on Linux the program
 announces them itself. Orca was heard to say when an agent started and when it finished.
 
-Pumas 0.9.0 is still a draft release without files, so it was built from its source, last
-at `fed373f0`, where its version is 0.9.0, and run with a library of its own. The agent
-found the model, changed the function it was asked about, and the outcome was kept beside
-the quote. That took 93 s, and 36 s in a run before at `5293ea56`.
+Pumas 0.9.0 was published on 24 December 2026. The program from its Debian package
+(build `ci-51505452969-1`) was run with a library of its own, beside Whip Docs from its
+own Debian package in a real window. The agent found the model, a 4B one, made the change
+it was asked for, and the outcome was kept beside the quote. That took 44 s. Whip Docs
+also said the right thing with no model served, with Pumas stopped, and with Pumas 0.8.2.
+Pumas itself was not installed for this: its own window was not part of the test.
 
 ## Re-plan triggers
 
