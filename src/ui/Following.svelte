@@ -9,6 +9,11 @@
   /** Told place by place, in the order the value travels. */
   const way = $derived(stops(followed.trace, followed.way));
 
+  let opened = $state<string[]>([]);
+  function open(within: string): void {
+    opened = opened.includes(within) ? opened.filter((other) => other !== within) : [...opened, within];
+  }
+
   const nowhere = $derived(followed.way === 'origin' ? 'Nothing in this project passes a value here.' : 'It goes no further in this project.');
   $effect(() => session.tell(`Following ${name}. ${followed.trace.steps.length <= 1 ? nowhere : `${followed.trace.steps.length} steps.`}`));
 
@@ -50,7 +55,7 @@
         <li class={{ joined: stop.joined }}>
           <button type="button" class="within" onclick={() => visit(stop.within)}>{nameOf(stop.within)}</button>
           <ul>
-            {#each stop.steps as step, index (index)}
+            {#each opened.includes(stop.within) ? stop.steps : stop.main as step (step)}
               <li class={step.hops === 0 ? 'start' : undefined}>
                 <span class="quiet">{WORD[step.kind]}</span>
                 <code>{written(step)}</code>
@@ -58,6 +63,11 @@
               </li>
             {/each}
           </ul>
+          {#if stop.steps.length > stop.main.length}
+            <button type="button" class="more" aria-expanded={opened.includes(stop.within)} onclick={() => open(stop.within)}>
+              {opened.includes(stop.within) ? 'Show fewer steps' : `Show ${stop.steps.length - stop.main.length} steps in between`}
+            </button>
+          {/if}
           {#if stop.others.length > 0}<p class="leads">{stop.joined ? 'also goes to' : 'goes to'} {places.format(stop.others.map(nameOf))}</p>{/if}
         </li>
       {/each}
@@ -138,6 +148,12 @@
     height: 8px;
     border-radius: 50%;
     background: var(--relies);
+  }
+
+  .more {
+    color: var(--pencil);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .leads {

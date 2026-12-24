@@ -29,4 +29,5 @@
 | 25 | important | Kinds of connection between the same two parts were drawn over each other and could not be told apart | fixed: side by side for functions and types; one line for whole files and folders |
 | 26 | minor | What a selection relies on had no line when it was out of view | fixed: a line to the edge, with its name |
 | 27 | minor | File symbols looked like boxes to tick; the key left out the shapes inside functions and the timeline | fixed |
-| 28 | minor | With nothing selected, crossing lines show that areas are connected but not which file uses which | accepted: selecting a part answers it |
+| 28 | minor | With nothing selected, crossing lines show that areas are connected but not which file uses which | fixed: pointing at a part brings out its own lines and names, and quiets the others |
+| 29 | minor | A followed value listed every small step inside each function | fixed: only how it arrives and leaves; the steps in between open on request |

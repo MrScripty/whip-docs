@@ -48,6 +48,7 @@
   </ul>
   <p>Larger shapes hold more code. Pale ones have nothing to do with the selection. A line is thicker where it starts.</p>
   <p>Along the bottom each line is a commit, or a few close together. The taller it is, the more files changed. Dark ones changed the selection.</p>
+  <p>Point at a part to see what it is connected to, and choose it to look closer.</p>
   <p>Drag to move, scroll to go nearer, hold Shift and drag to turn. Hold Ctrl and choose to pick several parts.</p>
 </div>
 

@@ -35,3 +35,10 @@ test('a value formed in two places is not told as one chain', () => {
     ['end', 'x0', false, []],
   ]);
 });
+
+test('steps that only happen in between are kept apart', () => {
+  const step = (within: string, name: string, hops: number) => ({ within, kind: 'local', name, text: '', hops, exact: true }) as unknown as Step;
+  const steps = [step('end', 'x', 0), step('make', 'out', 1), step('make', 'i', 2), step('make', 'size', 3), step('make', 'given', 4), step('start', 'a', 5)];
+  const links: [number, number][] = [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4]];
+  assert.deepEqual(stops({ steps, links }, 'origin').map(({ main, steps }) => [main.map(({ name }) => name).join(), steps.length]), [['a', 1], ['given,out', 4], ['x', 1]]);
+});
