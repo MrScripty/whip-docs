@@ -163,6 +163,12 @@ it was asked for, and the outcome was kept beside the quote. That took 44 s. Whi
 also said the right thing with no model served, with Pumas stopped, and with Pumas 0.8.2.
 Pumas itself was not installed for this: its own window was not part of the test.
 
+Two readers who had seen nothing of the program (AI agents, not people) were shown only
+pictures of it. Both could say what was selected, what used it and what it relied on, and
+the first could say what had been asked and changed. What misled or slowed them became
+issues 24 to 28. After the first fixes the second one named every origin of a followed
+value and the way from each. Neither replaces the verdict of the user.
+
 ## Re-plan triggers
 
 WebKitGTK cannot draw the scene interactively; an agent's stream format cannot be
