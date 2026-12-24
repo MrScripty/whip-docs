@@ -77,6 +77,8 @@ export function reached(node: Node, about: { inside: string; used: number; relie
 export interface Stop {
   within: string;
   steps: Step[];
+  /** Steps by which it arrives or leaves, or where it is asked about. The others only happen in between. */
+  main: Step[];
   /** Whether the value goes from here to the next stop in the list. */
   joined: boolean;
   /** Other places it goes to from here. */
@@ -91,14 +93,21 @@ export function stops({ steps, links }: Pick<Trace, 'steps' | 'links'>, way: 'or
   const order = [...steps].sort((a, b) => (way === 'origin' ? b.hops - a.hops : a.hops - b.hops));
   const found = new Map<string, Stop>();
   for (const step of order) {
-    const stop = found.get(step.within) ?? { within: step.within, steps: [], joined: false, others: [] };
+    const stop = found.get(step.within) ?? { within: step.within, steps: [], main: [], joined: false, others: [] };
     found.set(step.within, stop);
     const same = stop.steps.findIndex((other) => other.kind === step.kind && other.exact === step.exact && written(other) === written(step));
     const known = stop.steps[same];
     if (!known) stop.steps.push(step);
     else if (step.hops < known.hops) stop.steps[same] = step;
   }
+  const crossing = new Set(links.filter(([from, to]) => steps[from]?.within !== steps[to]?.within).flat());
+  const told = new Set(steps.filter((step, at) => step.hops === 0 || crossing.has(at)).map(({ within, kind, ...step }) => `${within} ${kind} ${written({ kind, ...step })}`));
   const all = [...found.values()];
+  for (const stop of all) {
+    const main = stop.steps.filter((step) => told.has(`${step.within} ${step.kind} ${written(step)}`));
+    // Hiding a single step would save nothing.
+    stop.main = main.length === 0 || stop.steps.length - main.length < 2 ? stop.steps : main;
+  }
   all.forEach((stop, at) => {
     const leads = new Set(links.filter(([from]) => steps[from]?.within === stop.within).map(([, to]) => steps[to]?.within));
     const next = all[at + 1]?.within;

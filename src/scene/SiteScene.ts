@@ -109,6 +109,8 @@ interface Inside {
 /** Places that hold so much that one kind of relation says little about them. */
 const BROAD: ReadonlySet<Kind> = new Set<Kind>(['directory', 'file', 'module']);
 
+/** More names than this beside a part that is pointed at would only be noise. */
+const MOST_NAMED = 12;
 /** Pixels between threads that join the same two parts. */
 const LANE = 7;
 const PATTERN: Record<EdgeKind, Pattern> = {
@@ -375,6 +377,7 @@ export class SiteScene {
 
   private forgetRelations(): void {
     this.web = null;
+    this.pointed = { id: null, sum: 0, at: 0, bundles: [], ends: new Set() };
     this.grouped = { ...this.grouped, state: '', at: 0 };
   }
 
@@ -699,6 +702,7 @@ export class SiteScene {
     }
     this.setCamera();
     for (const pile of this.meshes.values()) pile.clear();
+    if (project && this.pointAt(project, now)) moving = true;
     this.drawn = new Map();
     this.drawnSum = 0;
     this.values = [];
@@ -982,7 +986,7 @@ export class SiteScene {
 
   private nameIt(node: Node, x: number, y: number, z: number, r: number, pixels: number, open: number, focus: number, children: number, halo: string): void {
     const chosen = node.id === this.selected;
-    const hovered = node.id === this.hovered;
+    const hovered = node.id === this.hovered || this.pointed.ends.has(node.id);
     const region = node.kind === 'directory';
     const opened = open > 0.45 && (children > 0 || this.insides.has(node.id));
     const least = region ? 20 : node.kind === 'data' ? 7 : node.kind === 'file' ? 22 : opened ? 26 : 13;
@@ -1039,9 +1043,11 @@ export class SiteScene {
 
   private weave(project: Project): Thread[] {
     if (this.trace) return [...this.traceThreads(project), ...this.valueThreads()];
-    const { bundles } = this.grouped;
+    const pointed = this.pointed.bundles;
+    const about = this.pointed.id;
+    const bundles = pointed.length > 0 ? [...this.grouped.bundles.filter(({ from, to }) => from !== about && to !== about), ...pointed] : this.grouped.bundles;
     // Few threads can be plain; many have to step back.
-    const rest = 0.4 + 0.5 * Math.min(1, 50 / Math.max(1, bundles.length));
+    const rest = (0.4 + 0.5 * Math.min(1, 50 / Math.max(1, bundles.length))) * (pointed.length > 0 ? 0.25 : 1);
     const { pencil, relies, used } = this.palette;
     const color: Record<Side, string> = { rest: pencil, own: pencil, relies, used };
     const lanes = new Map<string, number>();
@@ -1077,9 +1083,25 @@ export class SiteScene {
     return [...threads, ...this.consequences(project), ...this.valueThreads()];
   }
 
+  private pointed: { id: number | null; sum: number; at: number; bundles: Bundle[]; ends: ReadonlySet<number> } = { id: null, sum: 0, at: 0, bundles: [], ends: new Set() };
+
+  /** With nothing selected, pointing at a part brings out what it is connected to. */
+  private pointAt(project: Project, now: number): boolean {
+    const id = this.selected === null && !this.trace ? this.hovered : null;
+    const { pointed } = this;
+    if (id === pointed.id && (id === null || this.drawnSum === pointed.sum)) return false;
+    if (id !== null && id === pointed.id && now - pointed.at < REGROUP) return true;
+    this.web ??= new Web(project);
+    const bundles = id === null ? [] : this.web.gather(this.drawn, id, this.coarse, SELECTED_THREADS).filter(({ side }) => side !== 'own');
+    const ends = new Set(bundles.map(({ from, to, side }) => (side === 'relies' ? to : from)));
+    this.pointed = { id, sum: this.drawnSum, at: now, bundles, ends: ends.size <= MOST_NAMED ? ends : new Set() };
+    return false;
+  }
+
   /** Beside a file or a folder stand whole files. */
   private get coarse(): boolean {
-    const kind = this.selected === null ? undefined : this.project?.nodes.get(this.selected)?.kind;
+    const about = this.selected ?? this.hovered;
+    const kind = about === null ? undefined : this.project?.nodes.get(about)?.kind;
     return kind === 'directory' || kind === 'file';
   }
 
@@ -1299,6 +1321,12 @@ export class SiteScene {
       this.flight = null;
       const at = this.toView(event);
       held = { at, level: this.under(...at)?.y ?? 0, x: event.clientX, y: event.clientY, turning: event.button === 2 || event.shiftKey, moved: false };
+    });
+    on('pointerleave', () => {
+      if (this.hovered === null) return;
+      this.hovered = null;
+      this.callbacks.hover(null);
+      this.redraw();
     });
     on('pointermove', (event) => {
       if (!held) {

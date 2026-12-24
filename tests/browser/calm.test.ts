@@ -93,6 +93,28 @@ test('a panel is there only while something is selected', async () => {
   assert.equal(await shown.page.getByRole('complementary').count(), 0);
 });
 
+test('pointing at a part shows what it is connected to, until the pointer leaves', async () => {
+  const { page } = shown;
+  await page.keyboard.press('0');
+  await quiet();
+  const ends = () => page.evaluate(`[...globalThis.whipScene.pointed.bundles].map(({ side, to, from }) => side + ' ' + globalThis.whipScene.project.nodes.get(side === 'relies' ? to : from).name)`) as Promise<string[]>;
+  assert.deepEqual(await ends(), []);
+  const place = (await page.evaluate(`(() => {
+    const scene = globalThis.whipScene;
+    const { x, y, z } = scene.drawn.get(scene.project.find('src/counter.ts#Counter.twice').id);
+    const at = scene.project2(x, y, z);
+    const box = scene.canvas.getBoundingClientRect();
+    return [box.left + at.x, box.top + at.y];
+  })()`)) as [number, number];
+  await page.mouse.move(...place);
+  await quiet();
+  assert.deepEqual((await ends()).sort(), ['relies add', 'relies show']);
+  assert.equal(await page.getByRole('complementary').count(), 0);
+  await page.mouse.move(place[0], 5);
+  await quiet();
+  assert.deepEqual(await ends(), []);
+});
+
 test('it is still while nothing happens', async () => {
   await quiet();
   assert.equal(await drawings(quiet), 0);
